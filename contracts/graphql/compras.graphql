@@ -1,0 +1,49 @@
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.0",
+        import: ["@key", "@shareable"])
+
+type OrdenDeCompra @key(fields: "id") {
+  id: ID!
+  proveedorId: String!
+  proveedorNombre: String!
+  estado: String!
+  fechaEmision: String!
+  montoTotal: Float!
+  detalles: [DetalleOrden!]!
+}
+
+type DetalleOrden {
+  productoId: String!
+  cantidad: Int!
+  costoUnitario: Float!
+  subtotal: Float!
+}
+
+type Proveedor @key(fields: "id") {
+  id: ID!
+  rut: String!
+  razonSocial: String!
+  tiempoEntregaDias: Int!
+}
+
+type Query {
+  ordenesCompra: [OrdenDeCompra!]!
+  ordenCompra(id: ID!): OrdenDeCompra
+  ordenesRecientes(dias: Int): [OrdenDeCompra!]!
+  proveedores: [Proveedor!]!
+}
+
+input DetalleOrdenInput {
+  productoId: String!
+  cantidad: Int!
+  costoUnitario: Float!
+}
+
+type Mutation {
+  crearOrdenCompra(
+    proveedorId: String!
+    detalles: [DetalleOrdenInput!]!
+  ): OrdenDeCompra!
+  cancelarOrdenCompra(ordenId: ID!, motivo: String!): Boolean!
+  verificarIdempotencia(clave: String!): Boolean!
+}

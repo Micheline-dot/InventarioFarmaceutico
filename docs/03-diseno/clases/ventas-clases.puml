@@ -1,0 +1,116 @@
+@startuml VentasCleanClases
+skinparam monochrome false
+skinparam roundcorner 8
+skinparam packageFontSize 13
+
+package "App\\Domain\\Entities" #FFF3E0 {
+    class Venta {
+        -string $id
+        -string $idempotencyKey
+        -DateTime $fechaEmision
+        -EstadoVenta $estado
+        -array $items
+        -float $total
+        +agregarItem(ItemVenta $item)
+        +confirmar(): void
+        +compensar(): void
+        +getTotal(): float
+    }
+
+    class ItemVenta {
+        -string $productoId
+        -string $nombre
+        -int $cantidad
+        -float $precioUnitario
+        +getSubtotal(): float
+    }
+
+    enum EstadoVenta {
+        BORRADOR
+        CONFIRMADA
+        COMPENSADA
+        PENDIENTE
+    }
+
+    Venta "1" *-- "1..*" ItemVenta
+}
+
+package "App\\UseCases" #FFE0B2 {
+    class RegistrarVentaOfflineUseCase {
+        -VentaRepositoryInterface $repo
+        -TransactionalOutboxInterface $outbox
+        +execute(RegistrarVentaDTO $dto): VentaResponseDTO
+    }
+
+    class ConfirmarVentaUseCase {
+        -VentaRepositoryInterface $repo
+        +execute(string $ventaId): void
+    }
+
+    class CompensarVentaUseCase {
+        -VentaRepositoryInterface $repo
+        -TransactionalOutboxInterface $outbox
+        +execute(string $ventaId, string $motivo): void
+    }
+
+    class ObtenerReporteVentasUseCase {
+        -VentaRepositoryInterface $repo
+        +execute(DateTime $desde, DateTime $hasta): ReporteVentasDTO
+    }
+}
+
+package "App\\Presenters" #FFCC80 {
+    class VentaPresenter {
+        +present(Venta $venta): VentaResponseDTO
+        +presentList(array $ventas): array
+    }
+
+    class VentaResponseDTO {
+        +string $id
+        +string $fecha
+        +float $total
+        +string $estado
+        +array $items
+    }
+}
+
+package "App\\Infrastructure" #ECEFF1 {
+    interface VentaRepositoryInterface {
+        +save(Venta $v): void
+        +findById(string $id): ?Venta
+        +findByDateRange(DateTime $d1, DateTime $d2): array
+    }
+
+    class MongoVentaRepository {
+        -MongoDB\\Client $client
+        +save(Venta $v): void
+        +findById(string $id): ?Venta
+    }
+
+    class RabbitMQVentaPublisher {
+        +publishVentaIniciada(Venta $v): void
+    }
+
+    class VentasGraphQLController {
+        -RegistrarVentaOfflineUseCase $registrarUC
+        -ObtenerReporteVentasUseCase $reporteUC
+        +registrarVenta($args): array
+        +reporteVentas($args): array
+    }
+}
+
+' Dependencias hacia adentro
+RegistrarVentaOfflineUseCase --> VentaRepositoryInterface
+RegistrarVentaOfflineUseCase --> Venta
+RegistrarVentaOfflineUseCase --> VentaPresenter
+ConfirmarVentaUseCase --> VentaRepositoryInterface
+CompensarVentaUseCase --> VentaRepositoryInterface
+
+VentaPresenter --> VentaResponseDTO
+VentaPresenter --> Venta
+
+MongoVentaRepository ..|> VentaRepositoryInterface
+VentasGraphQLController --> RegistrarVentaOfflineUseCase
+VentasGraphQLController --> ObtenerReporteVentasUseCase
+
+@enduml

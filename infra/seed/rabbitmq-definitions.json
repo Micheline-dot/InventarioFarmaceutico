@@ -1,0 +1,115 @@
+{
+  "rabbit_version": "3.13.0",
+  "vhosts": [
+    {
+      "name": "/"
+    }
+  ],
+  "users": [
+    {
+      "name": "guest",
+      "password_hash": "gNcf0aF7x2r4c1kM",
+      "hashing_algorithm": "rabbit_password_hashing_sha256",
+      "tags": ["administrator"]
+    }
+  ],
+  "permissions": [
+    {
+      "user": "guest",
+      "vhost": "/",
+      "configure": ".*",
+      "write": ".*",
+      "read": ".*"
+    }
+  ],
+  "exchanges": [
+    {
+      "name": "farmacia.events",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    }
+  ],
+  "queues": [
+    {
+      "name": "inventario.reservar-stock",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "inventario.compensar",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "ventas.confirmar",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "ventas.compensar",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    },
+    {
+      "name": "compras.saga-orchestrator",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    }
+  ],
+  "bindings": [
+    {
+      "source": "farmacia.events",
+      "vhost": "/",
+      "destination": "inventario.reservar-stock",
+      "destination_type": "queue",
+      "routing_key": "venta.iniciada",
+      "arguments": {}
+    },
+    {
+      "source": "farmacia.events",
+      "vhost": "/",
+      "destination": "inventario.compensar",
+      "destination_type": "queue",
+      "routing_key": "saga.compensar.*",
+      "arguments": {}
+    },
+    {
+      "source": "farmacia.events",
+      "vhost": "/",
+      "destination": "compras.saga-orchestrator",
+      "destination_type": "queue",
+      "routing_key": "stock.bajo_minimo",
+      "arguments": {}
+    },
+    {
+      "source": "farmacia.events",
+      "vhost": "/",
+      "destination": "ventas.confirmar",
+      "destination_type": "queue",
+      "routing_key": "stock.reservado",
+      "arguments": {}
+    },
+    {
+      "source": "farmacia.events",
+      "vhost": "/",
+      "destination": "ventas.compensar",
+      "destination_type": "queue",
+      "routing_key": "saga.compensar.venta",
+      "arguments": {}
+    }
+  ]
+}

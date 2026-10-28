@@ -1,0 +1,20 @@
+@startuml C4ContextoFarmacia
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Context.puml
+
+LAYOUT_WITH_LEGEND()
+
+title Diagrama de Contexto del Sistema de Farmacia (C4 Nivel 1)
+
+Person(farmaceutico, "Farmacéutico / Cajero", "Atiende en mostrador, realiza ventas offline/online, escanea medicamentos con la cámara.")
+Person(gerente, "Gerente / Director Técnico", "Consulta reportes por voz o texto, supervisa alertas de stock mínimo y lotes vencidos.")
+System_Ext(proveedor_api, "API de Proveedores Farmacéuticos", "Recepción de órdenes de compra y confirmación de reposición.")
+System_Ext(smtp_server, "Servidor SMTP / Mensajería", "Envío de alertas sanitarias y correos de notificación.")
+
+System(sistema_farmacia, "Sistema Integral de Farmacia", "Plataforma distribuida para ventas offline, gestión de inventario, reposición automática de stock y asistencia con IA.")
+
+Rel(farmaceutico, sistema_farmacia, "Realiza ventas, escanea productos, consulta stock", "HTTPS / WebSocket")
+Rel(gerente, sistema_farmacia, "Solicita reportes por voz, visualiza KPIs", "HTTPS / Audio Stream")
+Rel(sistema_farmacia, proveedor_api, "Emite órdenes de compra automatizadas", "HTTPS / REST JSON")
+Rel(sistema_farmacia, smtp_server, "Despacha alertas de caducidad y stock", "SMTP")
+
+@enduml

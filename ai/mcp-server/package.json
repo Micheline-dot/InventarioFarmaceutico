@@ -1,0 +1,14 @@
+{
+  "name": "farma-mcp-server",
+  "version": "1.0.0",
+  "description": "Servidor MCP (Model Context Protocol) para el Agente de IA de Farmacia",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "test-client": "node test-client.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "cors": "^2.8.5"
+  }
+}

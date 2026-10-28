@@ -1,0 +1,6 @@
+export enum EstadoOrden {
+  SOLICITADA = "SOLICITADA",
+  APROBADA = "APROBADA",
+  CANCELADA = "CANCELADA",
+  ENTREGADA = "ENTREGADA"
+}

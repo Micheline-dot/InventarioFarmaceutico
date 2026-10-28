@@ -1,0 +1,131 @@
+@startuml InventarioHexagonalClases
+skinparam monochrome false
+skinparam roundcorner 8
+skinparam packageFontSize 13
+
+package "com.farmacia.inventario.domain.model" #E8F5E9 {
+    class Producto {
+        -UUID id
+        -String codigoBarras
+        -String nombreComercial
+        -String principioActivo
+        -int stockTotal
+        -int stockMinimo
+        +boolean verificarDisponibilidad(int cant)
+        +void descontarStockDelta(int delta)
+    }
+
+    class Lote {
+        -UUID id
+        -String numeroLote
+        -LocalDate fechaVencimiento
+        -int stockDisponible
+        +boolean estaVencido()
+        +void descontar(int cantidad)
+    }
+
+    class ReservaStock {
+        -UUID id
+        -UUID productoId
+        -int cantidad
+        -EstadoReserva estado
+        +void confirmar()
+        +void liberarPorCompensacion()
+    }
+
+    enum EstadoReserva {
+        PENDIENTE
+        CONFIRMADA
+        LIBERADA
+    }
+
+    Producto "1" *-- "0..*" Lote
+    Producto "1" o-- "0..*" ReservaStock
+}
+
+package "com.farmacia.inventario.domain.port.in" #C8E6C9 {
+    interface ConsultarStockUseCase {
+        +Producto obtenerPorId(UUID id)
+        +List<Producto> listarProductos()
+    }
+    interface ReservarStockUseCase {
+        +ReservaStock reservar(UUID productoId, int cantidad)
+    }
+    interface LiberarReservaUseCase {
+        +void liberarReserva(UUID reservaId)
+    }
+    interface ActualizarStockDeltaUseCase {
+        +void aplicarDelta(UUID productoId, int delta)
+    }
+}
+
+package "com.farmacia.inventario.domain.port.out" #C8E6C9 {
+    interface ProductoRepositoryPort {
+        +Optional<Producto> findById(UUID id)
+        +Producto save(Producto p)
+        +List<Producto> findAll()
+    }
+    interface LoteRepositoryPort {
+        +List<Lote> findByProductoId(UUID productoId)
+        +Lote save(Lote lote)
+    }
+    interface EventPublisherPort {
+        +void publish(Object domainEvent)
+    }
+}
+
+package "com.farmacia.inventario.application.service" #FFF9C4 {
+    class InventarioApplicationService {
+        -ProductoRepositoryPort productoRepo
+        -LoteRepositoryPort loteRepo
+        -EventPublisherPort eventPublisher
+        +Producto obtenerPorId(UUID id)
+        +ReservaStock reservar(UUID productoId, int cantidad)
+        +void liberarReserva(UUID reservaId)
+        +void aplicarDelta(UUID productoId, int delta)
+    }
+}
+
+package "com.farmacia.inventario.infrastructure.adapter.in" #E1F5FE {
+    class InventarioGraphQLController <<Adapter>> {
+        -ConsultarStockUseCase consultarStockUseCase
+        -ReservarStockUseCase reservarStockUseCase
+        +Producto producto(UUID id)
+        +ReservaStock reservarStock(UUID id, int cant)
+    }
+    class InventarioRabbitMQConsumer <<Adapter>> {
+        -ActualizarStockDeltaUseCase deltaUseCase
+        -LiberarReservaUseCase liberarUseCase
+        +void handleVentaConfirmada(String payload)
+        +void handleCompensacion(String payload)
+    }
+}
+
+package "com.farmacia.inventario.infrastructure.adapter.out" #E1F5FE {
+    class ProductoJpaAdapter <<Adapter>> {
+        -SpringDataProductoRepository jpaRepo
+    }
+    class RabbitMQEventPublisherAdapter <<Adapter>> {
+        -RabbitTemplate rabbitTemplate
+    }
+}
+
+' Relaciones de dependencia hacia adentro (Hexagonal estricta)
+InventarioApplicationService ..|> ConsultarStockUseCase
+InventarioApplicationService ..|> ReservarStockUseCase
+InventarioApplicationService ..|> LiberarReservaUseCase
+InventarioApplicationService ..|> ActualizarStockDeltaUseCase
+InventarioApplicationService --> ProductoRepositoryPort
+InventarioApplicationService --> LoteRepositoryPort
+InventarioApplicationService --> EventPublisherPort
+InventarioApplicationService --> Producto
+
+InventarioGraphQLController --> ConsultarStockUseCase
+InventarioGraphQLController --> ReservarStockUseCase
+InventarioRabbitMQConsumer --> ActualizarStockDeltaUseCase
+InventarioRabbitMQConsumer --> LiberarReservaUseCase
+
+ProductoJpaAdapter ..|> ProductoRepositoryPort
+RabbitMQEventPublisherAdapter ..|> EventPublisherPort
+
+@enduml

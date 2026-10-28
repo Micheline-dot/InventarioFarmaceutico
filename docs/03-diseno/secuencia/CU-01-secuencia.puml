@@ -1,0 +1,53 @@
+@startuml SecuenciaCU01
+skinparam monochrome false
+skinparam roundcorner 8
+autonumber
+
+actor "Cajero" as Cajero
+participant "Shell/MF-Ventas (React)" as UI
+participant "OfflineSyncManager" as SyncMgr
+database "IndexedDB / SQLite" as LocalDB
+participant "Gateway Apollo" as Gateway
+participant "Compras (Next.js · DDD)" as ComprasSvc
+database "DynamoDB (Idempotency)" as DynamoDB
+participant "Ventas (Laravel · Clean)" as VentasSvc
+database "MongoDB" as MongoDB
+participant "Inventario (Spring Boot · Hexagonal)" as InvSvc
+database "PostgreSQL" as Postgres
+
+Cajero -> UI : Ingresar venta (2x Amoxicilina) [Modo Offline]
+UI -> LocalDB : storeOfflineSale(salePayload, uuid)
+LocalDB --> UI : ACK almacenado localmente
+UI --> Cajero : Ticket provisorio emitido
+
+... Conexión a Internet Restablecida ...
+
+SyncMgr -> LocalDB : getPendingSales()
+LocalDB --> SyncMgr : [salePayload, uuid]
+SyncMgr -> Gateway : POST /graphql mutation SincronizarVenta(uuid, delta: -2)
+Gateway -> ComprasSvc : validarYRegistrarClave(uuid)
+ComprasSvc -> DynamoDB : PutItem condition: attribute_not_exists(PK=uuid)
+
+alt Clave nueva (Transacción exitosa)
+    DynamoDB --> ComprasSvc : Insert OK (TTL: 86400s)
+    ComprasSvc --> Gateway : Idempotencia confirmada
+    Gateway -> VentasSvc : registrarVenta(salePayload)
+    VentasSvc -> MongoDB : insertOne(ticketDocument)
+    MongoDB --> VentasSvc : Ticket guardado
+    VentasSvc -> InvSvc : actualizarStockDelta(productoId, delta: -2)
+    InvSvc -> Postgres : UPDATE lotes SET stock_disponible = stock_disponible - 2
+    Postgres --> InvSvc : Rows updated: 1
+    InvSvc --> Gateway : Stock actualizado
+    Gateway --> SyncMgr : HTTP 200 { status: "CONFIRMADA", ticketId: "TK-9921" }
+    SyncMgr -> LocalDB : markAsSynced(uuid)
+    SyncMgr --> UI : Notificar sincronización exitosa
+else Clave duplicada (Reintento de red)
+    DynamoDB --> ComprasSvc : ConditionalCheckFailedException
+    ComprasSvc -> DynamoDB : GetItem(PK=uuid)
+    DynamoDB --> ComprasSvc : CachedResponse(ticketId: "TK-9921")
+    ComprasSvc --> Gateway : CachedResponse
+    Gateway --> SyncMgr : HTTP 200 { status: "CONFIRMADA_PREVIA", ticketId: "TK-9921" }
+    SyncMgr -> LocalDB : markAsSynced(uuid)
+end
+
+@enduml

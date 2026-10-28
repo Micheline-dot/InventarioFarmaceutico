@@ -1,0 +1,32 @@
+deptrac:
+  paths:
+    - app
+  layers:
+    - name: Domain
+      collectors:
+        - type: directory
+          value: app/Domain/.*
+    - name: UseCases
+      collectors:
+        - type: directory
+          value: app/UseCases/.*
+    - name: Presenters
+      collectors:
+        - type: directory
+          value: app/Presenters/.*
+    - name: Infrastructure
+      collectors:
+        - type: directory
+          value: app/Infrastructure/.*
+  ruleset:
+    Domain:
+      # El Dominio es puro: no depende de Casos de Uso, Presentadores ni Infraestructura
+    UseCases:
+      - Domain
+      - Presenters
+    Presenters:
+      - Domain
+    Infrastructure:
+      - Domain
+      - UseCases
+      - Presenters

@@ -1,0 +1,68 @@
+{
+  "name": "Alerta y Reposición Automática de Stock Bajo el Mínimo",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "stock-bajo-minimo",
+        "options": {}
+      },
+      "id": "1",
+      "name": "Webhook RabbitMQ StockBajoMinimo",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "url": "http://gateway:4000/graphql",
+        "method": "POST",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"query\": \"mutation { crearOrdenCompra(proveedorId: \\\"PROV-DROGUERIA-CENTRAL\\\", proveedorNombre: \\\"Droguería Central\\\", detalles: [{ productoId: \\\"\" + $json.body.productoId + \"\\\", cantidad: \" + ($json.body.cantidadSugeridaReposicion || 50) + \", costoUnitario: 3.5 }]) { id estado montoTotal } }\"\n}"
+      },
+      "id": "2",
+      "name": "Disparar Orden Compra en Gateway",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "toEmail": "compras@farmacia.com",
+        "subject": "=Orden de Reposición Automática Generada: {{ $json.data.crearOrdenCompra.id }}",
+        "text": "=Se generó automáticamente una orden de compra por stock crítico.\nEstado: {{ $json.data.crearOrdenCompra.estado }}\nMonto: ${{ $json.data.crearOrdenCompra.montoTotal }}",
+        "options": {}
+      },
+      "id": "3",
+      "name": "Notificar a Encargado de Compras",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [750, 300]
+    }
+  ],
+  "connections": {
+    "Webhook RabbitMQ StockBajoMinimo": {
+      "main": [
+        [
+          {
+            "node": "Disparar Orden Compra en Gateway",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Disparar Orden Compra en Gateway": {
+      "main": [
+        [
+          {
+            "node": "Notificar a Encargado de Compras",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

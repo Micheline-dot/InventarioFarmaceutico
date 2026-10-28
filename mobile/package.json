@@ -1,0 +1,24 @@
+{
+  "name": "farma-mobile",
+  "version": "1.0.0",
+  "description": "App Móvil React Native - Modo Offline, SQLite, Cámara e Inferencia Local TFLite",
+  "main": "index.js",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios"
+  },
+  "dependencies": {
+    "@react-native-async-storage/async-storage": "~1.23.1",
+    "expo": "~51.0.0",
+    "expo-camera": "~15.0.0",
+    "expo-sqlite": "~14.0.0",
+    "react": "18.2.0",
+    "react-native": "0.74.1",
+    "uuid": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/react": "~18.2.45",
+    "typescript": "~5.3.3"
+  }
+}

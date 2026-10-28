@@ -1,0 +1,14 @@
+federation_version: =2.7.0
+subgraphs:
+  inventario:
+    routing_url: http://service-inventario:8081/graphql
+    schema:
+      file: ./inventario.graphql
+  ventas:
+    routing_url: http://service-ventas:8082/graphql
+    schema:
+      file: ./ventas.graphql
+  compras:
+    routing_url: http://service-compras:3000/api/graphql
+    schema:
+      file: ./compras.graphql

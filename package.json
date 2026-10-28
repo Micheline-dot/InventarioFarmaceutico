@@ -1,0 +1,33 @@
+{
+  "name": "sistema-farmacia-monorepo",
+  "version": "1.0.0",
+  "description": "Sistema de Farmacia Distribuido - Microservicios, Microfrontends, Saga Orquestada e IA",
+  "private": true,
+  "scripts": {
+    "test:spikes": "node scripts/run-all-spikes.js",
+    "test:spike:1": "node scripts/spike-01-microfrontend-check.js",
+    "test:spike:2": "node scripts/spike-02-graphql-federation-check.js",
+    "test:spike:3": "node scripts/spike-03-saga-compensation-check.js",
+    "test:spike:4": "node scripts/spike-04-idempotency-check.js",
+    "test:spike:5": "node scripts/spike-05-local-ai-benchmark.js",
+    "test:spike:6": "node scripts/spike-06-dynamodb-local-check.js",
+    "test:saga:success": "node scripts/spike-02-graphql-federation-check.js",
+    "test:saga:failure": "node scripts/spike-03-saga-compensation-check.js",
+    "test:idempotency": "node scripts/spike-04-idempotency-check.js",
+    "infra:up": "docker compose -f infra/docker-compose.yml up -d",
+    "infra:down": "docker compose -f infra/docker-compose.yml down",
+    "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",
+    "run": "npm ci --only=production"
+  },
+  "keywords": [
+    "farmacia",
+    "microservices",
+    "saga-pattern",
+    "graphql-federation",
+    "microfrontends",
+    "tflite",
+    "mcp"
+  ],
+  "author": "Equipo de Ingeniería de Farmacia",
+  "license": "MIT"
+}

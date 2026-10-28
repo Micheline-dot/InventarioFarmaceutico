@@ -1,0 +1,65 @@
+@startuml C4ContenedoresFarmacia
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+LAYOUT_WITH_LEGEND()
+
+title Diagrama de Contenedores del Sistema de Farmacia (C4 Nivel 2)
+
+Person(usuario, "Farmacéutico / Usuario", "Opera ventas y consulta almacén.")
+
+System_Boundary(c1, "Frontend y Clientes") {
+    Container(shell, "Web Shell Host", "React, Module Federation", "Contenedor principal SPA, autenticación, router global y gestión offline.")
+    Container(mf_ventas, "MF Ventas", "React Remote", "Punto de Venta (POS), carrito, IndexedDB para cola offline.")
+    Container(mf_inventario, "MF Inventario", "Angular Remote (Custom Element)", "Tablas de lotes, semáforo de vencimientos, altas y ajustes.")
+    Container(mobile_app, "App Móvil", "React Native, SQLite, TFLite", "Escaneo con cámara offline, inferencia local MobileNetV3 y ventas móviles.")
+}
+
+System_Boundary(c2, "API Gateway y Broker") {
+    Container(gateway, "API Gateway", "Apollo Router (Rust)", "Única puerta de entrada HTTP/GraphQL. Federa los tres subgrafos.")
+    ContainerDb(broker, "Broker de Eventos", "RabbitMQ", "Canal de eventos asíncronos, orquestación de sagas y compensaciones.")
+}
+
+System_Boundary(c3, "Microservicios de Negocio") {
+    Container(svc_inventario, "Inventario", "Spring Boot (Java) · Hexagonal", "Gestión de productos, lotes, stock físico y reservas.")
+    ContainerDb(db_postgres, "Base de Datos Inventario", "PostgreSQL", "Almacena productos, lotes y reservas con consistencia ACID.")
+
+    Container(svc_ventas, "Ventas", "Laravel (PHP) · Clean", "Gestión de ventas, tickets, comprobantes y recetas.")
+    ContainerDb(db_mongo, "Base de Datos Ventas", "MongoDB", "Documentos BSON cerrados de tickets y ventas.")
+
+    Container(svc_compras, "Compras & Saga Orchestrator", "Next.js / Node.js · DDD", "Órdenes de compra, orquestador de sagas y control de idempotencia.")
+    ContainerDb(db_dynamo, "Base de Datos Compras", "DynamoDB Local", "Almacena órdenes de compra y claves de idempotencia con TTL.")
+}
+
+System_Boundary(c4, "Servicios de IA y Automatización") {
+    Container(mcp_server, "Servidor MCP", "Node.js", "Expone herramientas del sistema al agente de Inteligencia Artificial.")
+    Container(models_service, "Servicio de Modelos", "Python / FastAPI", "Inferencia pesada de visión (YOLO) y modelo de demanda.")
+    Container(n8n_engine, "Motor de Automatización", "n8n", "Workflows programados de alertas y reportes.")
+}
+
+Rel(usuario, shell, "Interactúa vía navegador", "HTTPS")
+Rel(usuario, mobile_app, "Opera desde dispositivo móvil", "Táctil / Cámara")
+
+Rel(shell, mf_ventas, "Carga remoto", "Module Federation")
+Rel(shell, mf_inventario, "Carga remoto Web Component", "Module Federation")
+
+Rel(shell, gateway, "Consultas y mutaciones", "GraphQL / HTTPS")
+Rel(mobile_app, gateway, "Sincroniza transacciones", "GraphQL / HTTPS")
+
+Rel(gateway, svc_inventario, "Subgrafo Inventario", "GraphQL / HTTP")
+Rel(gateway, svc_ventas, "Subgrafo Ventas", "GraphQL / HTTP")
+Rel(gateway, svc_compras, "Subgrafo Compras", "GraphQL / HTTP")
+
+Rel(svc_inventario, db_postgres, "Lee y escribe", "JPA / JDBC")
+Rel(svc_ventas, db_mongo, "Persiste documentos", "MongoDB Driver")
+Rel(svc_compras, db_dynamo, "Lectura/escritura y TTL", "AWS SDK v3")
+
+Rel(svc_ventas, broker, "Publica VentaIniciadaEvent", "AMQP")
+Rel(svc_inventario, broker, "Publica StockBajoMinimoEvent / Reserva", "AMQP")
+Rel(svc_compras, broker, "Orquesta saga y emite compensaciones", "AMQP")
+Rel(broker, svc_inventario, "Consume compensaciones y rollback", "AMQP")
+
+Rel(mcp_server, gateway, "Ejecuta queries federadas", "GraphQL")
+Rel(n8n_engine, gateway, "Dispara chequeos periódicos", "GraphQL / Webhooks")
+Rel(svc_inventario, models_service, "Consulta predicción de demanda", "REST")
+
+@enduml

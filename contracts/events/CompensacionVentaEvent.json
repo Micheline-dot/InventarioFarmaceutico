@@ -1,0 +1,14 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CompensacionVentaEvent",
+  "type": "object",
+  "required": ["eventId", "timestamp", "ventaId", "productoId", "cantidadLiberar", "motivo"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "ventaId": { "type": "string" },
+    "productoId": { "type": "string", "format": "uuid" },
+    "cantidadLiberar": { "type": "integer", "minimum": 1 },
+    "motivo": { "type": "string" }
+  }
+}

@@ -1,0 +1,121 @@
+schema
+  @link(url: "https://specs.apollo.dev/link/v1.0")
+  @link(url: "https://specs.apollo.dev/federation/v2.7", import: ["@key", "@shareable", "@override", "@inaccessible", "@provides", "@requires", "@tag"])
+{
+  query: Query
+  mutation: Mutation
+}
+
+type Query {
+  # Subgrafo Inventario
+  productos: [Producto!]!
+  producto(id: ID!): Producto
+  productoPorCodigo(codigoBarras: String!): Producto
+  lotesPorVencer(dias: Int!): [Lote!]!
+
+  # Subgrafo Ventas
+  ventas: [Venta!]!
+  venta(id: ID!): Venta
+  reporteVentasSemanales(dias: Int): ReporteVentas!
+
+  # Subgrafo Compras
+  ordenesCompra: [OrdenDeCompra!]!
+  ordenCompra(id: ID!): OrdenDeCompra
+  ordenesRecientes(dias: Int): [OrdenDeCompra!]!
+}
+
+type Mutation {
+  # Inventario
+  reservarStock(productoId: ID!, ventaId: String!, cantidad: Int!): ReservaStock!
+  liberarReserva(reservaId: ID!): Boolean!
+  actualizarStockDelta(productoId: ID!, delta: Int!): Producto!
+
+  # Ventas
+  registrarVentaOffline(idempotencyKey: String!, items: [ItemVentaInput!]!, total: Float!, recetaUrl: String): Venta!
+  confirmarVenta(ventaId: ID!): Venta!
+  compensarVenta(ventaId: ID!, motivo: String!): Boolean!
+
+  # Compras
+  crearOrdenCompra(proveedorId: String!, proveedorNombre: String!, detalles: [DetalleOrdenInput!]!): OrdenDeCompra!
+  verificarIdempotencia(clave: String!): Boolean!
+}
+
+type Producto @key(fields: "id") {
+  id: ID!
+  codigoBarras: String!
+  nombreComercial: String!
+  principioActivo: String!
+  concentracion: String!
+  stockTotal: Int!
+  stockMinimo: Int!
+  requiereReceta: Boolean!
+  lotes: [Lote!]!
+}
+
+type Lote {
+  id: ID!
+  numeroLote: String!
+  fechaVencimiento: String!
+  stockDisponible: Int!
+}
+
+type ReservaStock {
+  id: ID!
+  ventaId: String!
+  cantidad: Int!
+  estado: String!
+}
+
+type Venta @key(fields: "id") {
+  id: ID!
+  idempotencyKey: String!
+  numeroTicket: String!
+  fechaEmision: String!
+  estado: String!
+  total: Float!
+  items: [ItemVenta!]!
+}
+
+type ItemVenta {
+  productoId: String!
+  descripcion: String!
+  cantidad: Int!
+  precioUnitario: Float!
+  subtotal: Float!
+}
+
+input ItemVentaInput {
+  productoId: String!
+  descripcion: String!
+  cantidad: Int!
+  precioUnitario: Float!
+}
+
+type ReporteVentas {
+  totalRecaudado: Float!
+  cantidadTransacciones: Int!
+  productosMasVendidos: [ItemVenta!]!
+}
+
+type OrdenDeCompra @key(fields: "id") {
+  id: ID!
+  proveedorId: String!
+  proveedorNombre: String!
+  estado: String!
+  fechaEmision: String!
+  montoTotal: Float!
+  detalles: [DetalleOrden!]!
+}
+
+type DetalleOrden {
+  productoId: String!
+  cantidad: Int!
+  costoUnitario: Float!
+  subtotal: Float!
+}
+
+input DetalleOrdenInput {
+  productoId: String!
+  cantidad: Int!
+  costoUnitario: Float!
+}

@@ -1,0 +1,128 @@
+@startuml ModeloDeDominioFarmacia
+skinparam monochrome false
+skinparam roundcorner 8
+skinparam classFontSize 12
+skinparam packageFontSize 14
+
+package "Bounded Context: Inventario (Spring Boot · PostgreSQL · Hexagonal)" #E8F5E9 {
+    class Producto <<Aggregate Root>> {
+        +UUID id
+        +String codigoBarras
+        +String nombreComercial
+        +String principioActivo
+        +String concentracion
+        +int stockTotal
+        +int stockMinimo
+        +boolean requiereReceta
+        +verificarStockDisponible(int cant): boolean
+        +reservar(int cant): ReservaStock
+    }
+
+    class Lote <<Entity>> {
+        +UUID id
+        +String numeroLote
+        +LocalDate fechaVencimiento
+        +int stockDisponible
+        +boolean estaVencido(): boolean
+        +descontarStock(int cant)
+    }
+
+    class ReservaStock <<Entity>> {
+        +UUID id
+        +UUID ventaId
+        +int cantidad
+        +EstadoReserva estado
+        +LocalDateTime fechaCreacion
+        +liberar()
+        +confirmar()
+    }
+
+    enum EstadoReserva {
+        PENDIENTE
+        CONFIRMADA
+        LIBERADA_POR_COMPENSACION
+    }
+
+    Producto "1" *-- "0..*" Lote : contiene
+    Producto "1" o-- "0..*" ReservaStock : gestiona
+}
+
+package "Bounded Context: Ventas (Laravel · MongoDB · Clean)" #FFF3E0 {
+    class Venta <<Aggregate Root>> {
+        +String id (ObjectId/UUID)
+        +String idempotencyKey
+        +LocalDateTime fechaEmision
+        +EstadoVenta estado
+        +double total
+        +agregarItem(ItemVenta item)
+        +confirmar()
+        +marcarCompensada()
+    }
+
+    class ItemVenta <<Value Object>> {
+        +UUID productoId
+        +String nombreProducto
+        +int cantidad
+        +double precioUnitario
+        +double subtotal
+    }
+
+    class RecetaMedica <<Value Object>> {
+        +String medicoMatricula
+        +String pacienteNombre
+        +String imagenUrl
+        +LocalDate fechaEmision
+    }
+
+    enum EstadoVenta {
+        BORRADOR
+        SINCRONIZANDO
+        CONFIRMADA
+        COMPENSADA
+        PENDIENTE_REVISION
+    }
+
+    Venta "1" *-- "1..*" ItemVenta : compone
+    Venta "0..1" o-- "1" RecetaMedica : asociada
+}
+
+package "Bounded Context: Compras (Next.js · DynamoDB · DDD)" #E3F2FD {
+    class OrdenDeCompra <<Aggregate Root>> {
+        +String ordenId (PK)
+        +String proveedorId
+        +EstadoOrden estado
+        +LocalDateTime fechaEmision
+        +double montoTotal
+        +agregarDetalle(DetalleOrden detalle)
+        +cancelarPorCompensacion()
+        +marcarRecibida()
+    }
+
+    class DetalleOrden <<Value Object>> {
+        +UUID productoId
+        +int cantidad
+        +double costoEstimado
+    }
+
+    class ClaveIdempotencia <<Value Object>> {
+        +String valor (UUID)
+        +long expiresAtTTL
+        +String respuestaJson
+    }
+
+    enum EstadoOrden {
+        SOLICITADA
+        APROBADA
+        CANCELADA
+        ENTREGADA
+    }
+
+    OrdenDeCompra "1" *-- "1..*" DetalleOrden
+}
+
+' Relaciones Bounded Context transversales
+Producto ..> DetalleOrden : "referenciado por ID"
+ItemVenta ..> Producto : "referencia catálogo"
+Venta ..> ClaveIdempotencia : "garantiza unicidad"
+
+@enduml

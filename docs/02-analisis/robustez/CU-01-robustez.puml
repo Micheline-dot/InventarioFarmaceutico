@@ -1,0 +1,40 @@
+@startuml RobustezCU01
+skinparam monochrome false
+skinparam roundcorner 8
+
+actor "Cajero / Farmacéutico" as User
+boundary "Pantalla POS (MF-Ventas)" as UIVentas
+boundary "Cola Offline (IndexedDB/SQLite)" as OfflineStorage
+control "Controlador Sincronización" as SyncCtrl
+control "Filtro Idempotencia (Compras)" as IdemCtrl
+entity "Tabla ClaveIdempotencia (DynamoDB)" as IdemDB
+control "Controlador Ventas (Clean)" as VentasCtrl
+entity "Colección Venta (MongoDB)" as VentaDB
+control "Controlador Stock (Hexagonal)" as StockCtrl
+entity "Tabla Lote/Reserva (PostgreSQL)" as PostgresDB
+
+User -> UIVentas : Registrar venta sin red
+UIVentas -> OfflineStorage : Guardar ticket + UUID idempotente
+OfflineStorage --> UIVentas : Ticket emitido (offline)
+
+... Red restablecida ...
+
+OfflineStorage -> SyncCtrl : Disparar sincronización (delta -2, UUID)
+SyncCtrl -> IdemCtrl : Validar idempotencia(UUID)
+IdemCtrl -> IdemDB : attribute_not_exists(UUID)
+alt Primera vez que llega
+    IdemDB --> IdemCtrl : Aceptado (guarda TTL 24h)
+    IdemCtrl -> VentasCtrl : Procesar venta
+    VentasCtrl -> VentaDB : Guardar documento Venta
+    VentasCtrl -> StockCtrl : Descontar delta stock (-2)
+    StockCtrl -> PostgresDB : UPDATE lotes SET stock = stock - 2
+    PostgresDB --> StockCtrl : OK
+    StockCtrl --> SyncCtrl : Sincronización Exitosa
+    SyncCtrl --> UIVentas : Actualizar estado: CONFIRMADA
+else Clave duplicada (reintento)
+    IdemDB --> IdemCtrl : ConditionalCheckFailed
+    IdemCtrl --> SyncCtrl : Retorna respuesta previa en caché
+    SyncCtrl --> UIVentas : Confirmado (sin duplicar stock)
+end
+
+@enduml

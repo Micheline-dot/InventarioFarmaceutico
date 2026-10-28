@@ -1,0 +1,102 @@
+{
+  "name": "Alerta de Lotes Próximos a Vencer (< 30 días)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "1",
+      "name": "Schedule Trigger (Diario 8:00 AM)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "url": "http://gateway:4000/graphql",
+        "method": "POST",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"query\": \"query { lotesPorVencer(dias: 30) { id numeroLote fechaVencimiento stockDisponible } }\"\n}"
+      },
+      "id": "2",
+      "name": "Consultar GraphQL Gateway",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{ $json.data.lotesPorVencer.length }}",
+              "operation": "larger",
+              "value2": 0
+            }
+          ]
+        }
+      },
+      "id": "3",
+      "name": "¿Hay Lotes en Riesgo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "toEmail": "director.tecnico@farmacia.com",
+        "subject": "⚠️ ALERTA SANITARIA: Lotes Próximos a Caducar en Farmacia",
+        "text": "=Se detectaron {{ $json.data.lotesPorVencer.length }} lotes próximos a caducar dentro de los siguientes 30 días.\nPor favor proceder a cuarentena o devolución a droguería proveedora.",
+        "options": {}
+      },
+      "id": "4",
+      "name": "Enviar Notificación por Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [850, 200]
+    }
+  ],
+  "connections": {
+    "Schedule Trigger (Diario 8:00 AM)": {
+      "main": [
+        [
+          {
+            "node": "Consultar GraphQL Gateway",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar GraphQL Gateway": {
+      "main": [
+        [
+          {
+            "node": "¿Hay Lotes en Riesgo?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Hay Lotes en Riesgo?": {
+      "main": [
+        [
+          {
+            "node": "Enviar Notificación por Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

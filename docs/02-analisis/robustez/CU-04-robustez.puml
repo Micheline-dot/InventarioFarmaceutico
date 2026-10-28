@@ -1,0 +1,35 @@
+@startuml RobustezCU04
+skinparam monochrome false
+skinparam roundcorner 8
+
+actor "Farmacéutico" as User
+boundary "Cámara Móvil (React Native)" as CamUI
+control "Preprocesador Frame (224x224)" as FrameProc
+control "Motor Inferencia Local (TFLite MobileNetV3)" as TFLiteEngine
+control "OCR Local (MLKit)" as OCREngine
+entity "Caché Local Catálogo (SQLite)" as SQLiteDB
+boundary "Servicio Modelos Remoto (FastAPI)" as CloudVision
+boundary "Gateway Apollo" as Gateway
+boundary "Ficha Detalle Producto" as DetailUI
+
+User -> CamUI : Apuntar cámara a caja de medicamento
+CamUI -> FrameProc : Frame capturado
+FrameProc -> TFLiteEngine : Tensor normalizado
+
+alt Inferencia en Modo Avión / Sin Red
+    TFLiteEngine -> TFLiteEngine : Inferencia int8 (180ms)
+    TFLiteEngine --> CamUI : Clase detectada (ej. Amoxicilina 500mg, 96%)
+    FrameProc -> OCREngine : Extraer número de lote y caducidad
+    OCREngine --> CamUI : Lote: "LT-2026-X", Vence: "10/2027"
+    CamUI -> SQLiteDB : Buscar ficha técnica local
+    SQLiteDB --> DetailUI : Cargar datos sin conexión
+    DetailUI --> User : Mostrar semáforo y botón "Agregar a Venta"
+else Baja Confianza (<75%) y Red Disponible
+    CamUI -> CloudVision : POST /vision/classify-heavy (YOLOv8)
+    CloudVision --> CamUI : Identificación de alta precisión
+    CamUI -> Gateway : Query GraphQL { productoPorCodigo }
+    Gateway --> DetailUI : Ficha en tiempo real
+    DetailUI --> User : Mostrar ficha actualizada
+end
+
+@enduml

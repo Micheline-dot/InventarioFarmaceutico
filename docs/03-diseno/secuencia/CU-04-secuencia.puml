@@ -1,0 +1,35 @@
+@startuml SecuenciaCU04
+skinparam monochrome false
+skinparam roundcorner 8
+autonumber
+
+actor "Farmacéutico" as User
+participant "App Móvil (React Native)" as Mobile
+participant "VisionCamera" as Cam
+participant "TFLite Runtime (Local)" as TFLite
+participant "MLKit OCR (Local)" as OCR
+database "SQLite (Local Cache)" as SQLite
+participant "FastAPI (Model Service)" as CloudAI
+participant "Apollo Gateway" as Gateway
+
+User -> Mobile : Iniciar Escaneo de Medicamento
+Mobile -> Cam : Activar visor de cámara
+Cam --> Mobile : Frame stream
+
+Mobile -> TFLite : classifyImage(frameTensor, int8)
+TFLite --> Mobile : Top 1: "Amoxicilina 500mg" (Confianza: 94.8%)
+
+Mobile -> OCR : detectText(roi_box)
+OCR --> Mobile : Lote: "LT-88129", Vence: "11/2026"
+
+alt Sin Red (Modo Avión)
+    Mobile -> SQLite : SELECT * FROM catalogo_local WHERE nombre = 'Amoxicilina 500mg'
+    SQLite --> Mobile : Registro encontrado (Principio Activo, Indicaciones, Dosis)
+    Mobile --> User : Despliega tarjeta visual de producto + alerta de vencimiento
+else Con Conexión y Confirmación
+    Mobile -> Gateway : POST /graphql Query { productoPorNombre(nombre: "Amoxicilina 500mg") { id stockTotal lotes { numero } } }
+    Gateway --> Mobile : Datos actualizados de góndola
+    Mobile --> User : Muestra stock real en góndola (24 unidades)
+end
+
+@enduml

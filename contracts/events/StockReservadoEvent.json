@@ -1,0 +1,14 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "StockReservadoEvent",
+  "type": "object",
+  "required": ["eventId", "timestamp", "ventaId", "productoId", "loteId", "cantidadReservada"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "ventaId": { "type": "string" },
+    "productoId": { "type": "string", "format": "uuid" },
+    "loteId": { "type": "string", "format": "uuid" },
+    "cantidadReservada": { "type": "integer", "minimum": 1 }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "OrdenCompraGeneradaEvent",
+  "type": "object",
+  "required": ["eventId", "timestamp", "ordenId", "proveedorId", "montoTotal", "detalles"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "ordenId": { "type": "string" },
+    "proveedorId": { "type": "string" },
+    "montoTotal": { "type": "number", "minimum": 0 },
+    "detalles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["productoId", "cantidad", "costoUnitario"],
+        "properties": {
+          "productoId": { "type": "string" },
+          "cantidad": { "type": "integer", "minimum": 1 },
+          "costoUnitario": { "type": "number", "minimum": 0 }
+        }
+      }
+    }
+  }
+}

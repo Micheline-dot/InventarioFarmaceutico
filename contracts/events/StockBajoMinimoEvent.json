@@ -1,0 +1,16 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "StockBajoMinimoEvent",
+  "type": "object",
+  "required": ["eventId", "timestamp", "productoId", "codigoBarras", "nombreComercial", "stockActual", "stockMinimo", "cantidadSugeridaReposicion"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "productoId": { "type": "string", "format": "uuid" },
+    "codigoBarras": { "type": "string" },
+    "nombreComercial": { "type": "string" },
+    "stockActual": { "type": "integer" },
+    "stockMinimo": { "type": "integer" },
+    "cantidadSugeridaReposicion": { "type": "integer", "minimum": 1 }
+  }
+}

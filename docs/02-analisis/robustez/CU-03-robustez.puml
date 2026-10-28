@@ -1,0 +1,32 @@
+@startuml RobustezCU03
+skinparam monochrome false
+skinparam roundcorner 8
+
+actor "Farmacéutico / Gerente" as User
+boundary "Botón Voz / Micrófono" as MicUI
+control "Speech-to-Text Transcriber" as STTCtrl
+control "Agente IA (LLM Core)" as AIAgent
+boundary "Servidor MCP (Protocol Facade)" as MCPServer
+boundary "Apollo Router (GraphQL Gateway)" as Gateway
+control "Subgrafo Inventario (Spring)" as InvSub
+control "Subgrafo Ventas (Laravel)" as VentasSub
+control "Subgrafo Compras (Next.js)" as ComprasSub
+boundary "Visualizador Generativo (Tablas/Gráficos)" as ReportUI
+
+User -> MicUI : Presionar y hablar consulta de ventas/stock
+MicUI -> STTCtrl : Audio PCM stream
+STTCtrl --> MicUI : Texto transcripto
+MicUI -> AIAgent : Prompt: "¿Reporte ventas y compras de la semana?"
+
+AIAgent -> MCPServer : Listar/Invocar Herramientas MCP
+note right of MCPServer : Herramientas: 'consultar_stock', 'reporte_ventas'
+MCPServer -> Gateway : Query GraphQL federada unificada
+Gateway -> InvSub : Resolver Producto / Stock
+Gateway -> VentasSub : Resolver Métricas Ventas
+Gateway -> ComprasSub : Resolver Órdenes Proveedor
+Gateway --> MCPServer : Supergraph JSON response
+MCPServer --> AIAgent : Datos consolidados de negocio
+AIAgent -> ReportUI : Respuesta estructurada con tablas y markdown
+ReportUI --> User : Visualizar reporte en pantalla + síntesis de voz
+
+@enduml

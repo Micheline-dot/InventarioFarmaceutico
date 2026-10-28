@@ -1,0 +1,202 @@
+services:
+  # Base de Datos Relacional ACID para Inventario
+  postgres:
+    image: postgres:16-alpine
+    container_name: farma-postgres
+    restart: always
+    environment:
+      POSTGRES_DB: farmacia_inventario
+      POSTGRES_USER: farma
+      POSTGRES_PASSWORD: farma_pass
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./seed/postgres-init.sql:/docker-entrypoint-initdb.d/01-init.sql
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U farma -d farmacia_inventario" ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Base de Datos Documental para Ventas
+  mongo:
+    image: mongo:7.0
+    container_name: farma-mongo
+    restart: always
+    environment:
+      MONGO_INITDB_DATABASE: farmacia_ventas
+    ports:
+      - "27017:27017"
+    volumes:
+      - ./seed/mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
+      - mongo_data:/data/db
+    healthcheck:
+      test: [ "CMD", "mongosh", "--eval", "db.adminCommand('ping')" ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Base de Datos Key-Value con TTL para Compras e Idempotencia
+  dynamodb-local:
+    image: amazon/dynamodb-local:latest
+    container_name: farma-dynamodb
+    restart: always
+    command: "-jar DynamoDBLocal.jar -sharedDb -dbPath /home/dynamodblocal/data"
+    user: root
+    ports:
+      - "8000:8000"
+    volumes:
+      - dynamodb_data:/home/dynamodblocal/data
+    working_dir: /home/dynamodblocal
+
+  # Broker de Mensajería para Eventos Asíncronos y Sagas
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: farma-rabbitmq
+    restart: always
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: -rabbitmq_management load_definitions "/etc/rabbitmq/definitions.json"
+    ports:
+      - "5672:5672" # AMQP
+      - "15672:15672" # Management Dashboard
+    volumes:
+      - ./seed/rabbitmq-definitions.json:/etc/rabbitmq/definitions.json:ro
+    healthcheck:
+      test: [ "CMD", "rabbitmq-diagnostics", "check_running" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Motor de Automatización n8n
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    container_name: farma-n8n
+    restart: always
+    ports:
+      - "5678:5678"
+    environment:
+      - N8N_BASIC_AUTH_ACTIVE=false
+      - N8N_HOST=localhost
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - WEBHOOK_URL=http://localhost:5678/
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ../automation/n8n/workflows:/workflows:ro
+
+  # Microservicio Inventario (Spring Boot · PostgreSQL · Hexagonal)
+  service-inventario:
+    build:
+      context: ../services/inventario
+      dockerfile: Dockerfile
+    container_name: farma-service-inventario
+    restart: unless-stopped
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/farmacia_inventario
+      SPRING_DATASOURCE_USERNAME: farma
+      SPRING_DATASOURCE_PASSWORD: farma_pass
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_PORT: 5672
+      SPRING_RABBITMQ_USERNAME: guest
+      SPRING_RABBITMQ_PASSWORD: guest
+      SERVER_PORT: 8081
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # Microservicio Ventas (Laravel · MongoDB · Clean)
+  service-ventas:
+    build:
+      context: ../services/ventas
+      dockerfile: Dockerfile
+    container_name: farma-service-ventas
+    restart: unless-stopped
+    environment:
+      APP_NAME: FarmaVentas
+      APP_PORT: 8082
+      MONGO_HOST: mongo
+      MONGO_PORT: 27017
+      MONGO_DATABASE: farmacia_ventas
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+    ports:
+      - "8082:8082"
+    depends_on:
+      mongo:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # Microservicio Compras & Orquestador Saga (Next.js · DynamoDB · DDD)
+  service-compras:
+    build:
+      context: ../services/compras
+      dockerfile: Dockerfile
+    container_name: farma-service-compras
+    restart: unless-stopped
+    environment:
+      PORT: 3000
+      DYNAMODB_ENDPOINT: http://dynamodb-local:8000
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: dummyKeyId
+      AWS_SECRET_ACCESS_KEY: dummySecretKey
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+    ports:
+      - "3000:3000"
+    depends_on:
+      dynamodb-local:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+
+  # Servicio de Modelos de IA e Inferencia Pesada (FastAPI / Python)
+  models-service:
+    build:
+      context: ../ai/models-service
+      dockerfile: Dockerfile
+    container_name: farma-models-service
+    restart: unless-stopped
+    ports:
+      - "8085:8085"
+    environment:
+      PORT: 8085
+
+  # Servidor MCP (Node.js) para herramientas del Agente IA
+  mcp-server:
+    build:
+      context: ../ai/mcp-server
+      dockerfile: Dockerfile
+    container_name: farma-mcp-server
+    restart: unless-stopped
+    environment:
+      PORT: 3333
+      GATEWAY_GRAPHQL_URL: http://gateway:4000/graphql
+    ports:
+      - "3333:3333"
+
+  # API Gateway Federado (Apollo Router)
+  gateway:
+    build:
+      context: ../gateway
+      dockerfile: Dockerfile
+    container_name: farma-gateway
+    restart: unless-stopped
+    ports:
+      - "4000:4000"
+    depends_on:
+      - service-inventario
+      - service-ventas
+      - service-compras
+
+volumes:
+  postgres_data:
+  mongo_data:
+  dynamodb_data:
+  n8n_data:

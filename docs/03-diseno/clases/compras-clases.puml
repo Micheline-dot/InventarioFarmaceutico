@@ -1,0 +1,106 @@
+@startuml ComprasDDDClases
+skinparam monochrome false
+skinparam roundcorner 8
+skinparam packageFontSize 13
+
+package "src/domain" #E3F2FD {
+    package "aggregates" {
+        class OrdenDeCompra <<Aggregate Root>> {
+            -ordenId: string
+            -proveedorId: string
+            -estado: EstadoOrden
+            -detalles: DetalleOrden[]
+            -montoTotal: number
+            -fechaCreacion: Date
+            +agregarDetalle(detalle: DetalleOrden): void
+            +aprobar(): void
+            +cancelarPorCompensacion(motivo: string): void
+            +obtenerMontoTotal(): number
+        }
+    }
+
+    package "value-objects" {
+        class ClaveIdempotencia <<Value Object>> {
+            -valor: string
+            -ttl: number
+            +constructor(valor: string, ttlSeconds: number)
+            +getValor(): string
+            +isExpired(): boolean
+        }
+
+        class Cantidad <<Value Object>> {
+            -valor: number
+            +constructor(cant: number)
+            +getValor(): number
+            +sumar(otra: Cantidad): Cantidad
+        }
+
+        enum EstadoOrden {
+            SOLICITADA
+            APROBADA
+            CANCELADA
+            ENTREGADA
+        }
+    }
+
+    package "repositories" {
+        interface IOrdenCompraRepository {
+            +save(orden: OrdenDeCompra): Promise<void>
+            +findById(id: string): Promise<OrdenDeCompra | null>
+            +findRecent(dias: number): Promise<OrdenDeCompra[]>
+        }
+
+        interface IIdempotenciaRepository {
+            +verificarYRegistrar(clave: ClaveIdempotencia, responseJson: string): Promise<boolean>
+            +obtenerRespuestaPrevia(clave: string): Promise<string | null>
+        }
+    }
+}
+
+package "src/application" #BBDEFB {
+    class SagaOrchestrator {
+        -ordenRepo: IOrdenCompraRepository
+        -eventPublisher: ISagaMessagePublisher
+        +iniciarSagaReposicion(productoId: string, cantidad: number): Promise<void>
+        +compensarSaga(ordenId: string, motivo: string): Promise<void>
+    }
+
+    class CrearOrdenCompraCommand {
+        +proveedorId: string
+        +detalles: Array<{ productoId: string, cantidad: number, costo: number }>
+    }
+
+    class CrearOrdenCompraHandler {
+        -ordenRepo: IOrdenCompraRepository
+        +execute(cmd: CrearOrdenCompraCommand): Promise<string>
+    }
+}
+
+package "src/infrastructure" #90CAF9 {
+    class DynamoDBOrdenRepository {
+        -client: DynamoDBClient
+        +save(orden: OrdenDeCompra): Promise<void>
+        +findById(id: string): Promise<OrdenDeCompra | null>
+    }
+
+    class DynamoDBIdempotenciaRepository {
+        -client: DynamoDBClient
+        +verificarYRegistrar(clave: ClaveIdempotencia, json: string): Promise<boolean>
+        +obtenerRespuestaPrevia(clave: string): Promise<string | null>
+    }
+
+    class RabbitMQSagaPublisher {
+        -channel: Channel
+        +publishCompensacion(event: any): Promise<void>
+    }
+}
+
+' Relaciones
+OrdenDeCompra "1" *-- "1..*" Cantidad
+SagaOrchestrator --> IOrdenCompraRepository
+SagaOrchestrator --> IIdempotenciaRepository
+CrearOrdenCompraHandler --> IOrdenCompraRepository
+DynamoDBOrdenRepository ..|> IOrdenCompraRepository
+DynamoDBIdempotenciaRepository ..|> IIdempotenciaRepository
+
+@enduml

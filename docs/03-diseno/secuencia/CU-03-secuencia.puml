@@ -1,0 +1,39 @@
+@startuml SecuenciaCU03
+skinparam monochrome false
+skinparam roundcorner 8
+autonumber
+
+actor "Farmacéutico" as User
+participant "Client Browser (SpeechAPI)" as Browser
+participant "Agente IA (LLM Engine)" as Agent
+participant "MCP Server (Node.js)" as MCPServer
+participant "Apollo Gateway Router" as Gateway
+participant "Inventario (Spring Boot)" as InvSub
+participant "Ventas (Laravel)" as VentasSub
+participant "Compras (Next.js)" as ComprasSub
+
+User -> Browser : Pulsa botón y habla: "¿Ventas y compras de la semana?"
+Browser -> Browser : WebSpeech Recognition -> String texto
+Browser -> Agent : POST /chat/stream { prompt: "Ventas y compras de la semana..." }
+
+Agent -> MCPServer : ListToolsRequest()
+MCPServer --> Agent : Available tools: [consultar_stock, reporte_ventas_semanales, listar_ordenes]
+
+Agent -> MCPServer : CallTool("reporte_ventas_semanales", { rango: "7d" })
+MCPServer -> Gateway : POST /graphql Query federada { reporteSemanal { totalVentas tickets } ordenesRecientes { id total } }
+
+par Resolución Concurrente en Supergraph
+    Gateway -> VentasSub : Subgraph query: { ventas { total, items } }
+    VentasSub --> Gateway : Ventas resolved
+    Gateway -> ComprasSub : Subgraph query: { ordenesCompra { id, monto } }
+    ComprasSub --> Gateway : Compras resolved
+end
+
+Gateway --> MCPServer : GraphQL Consolidated JSON Response
+MCPServer --> Agent : ToolResult (JSON data)
+
+Agent -> Agent : Síntesis de lenguaje natural + Generación de tabla Markdown
+Agent --> Browser : Stream respuesta: "Esta semana hubo $4,200 en ventas y 2 órdenes de reposición..."
+Browser --> User : Muestra tabla con gráficos interactivos y lee el resumen por voz
+
+@enduml

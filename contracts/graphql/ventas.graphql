@@ -1,0 +1,58 @@
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.0",
+        import: ["@key", "@shareable"])
+
+type Venta @key(fields: "id") {
+  id: ID!
+  idempotencyKey: String!
+  numeroTicket: String!
+  fechaEmision: String!
+  estado: String!
+  total: Float!
+  items: [ItemVenta!]!
+  recetaMedica: RecetaMedica
+}
+
+type ItemVenta {
+  productoId: String!
+  descripcion: String!
+  cantidad: Int!
+  precioUnitario: Float!
+  subtotal: Float!
+}
+
+type RecetaMedica {
+  requerida: Boolean!
+  medicoMatricula: String
+  recetaUrl: String
+}
+
+type ReporteVentas {
+  totalRecaudado: Float!
+  cantidadTransacciones: Int!
+  productosMasVendidos: [ItemVenta!]!
+}
+
+type Query {
+  ventas: [Venta!]!
+  venta(id: ID!): Venta
+  reporteVentasSemanales(dias: Int): ReporteVentas!
+}
+
+input ItemVentaInput {
+  productoId: String!
+  descripcion: String!
+  cantidad: Int!
+  precioUnitario: Float!
+}
+
+type Mutation {
+  registrarVentaOffline(
+    idempotencyKey: String!
+    items: [ItemVentaInput!]!
+    total: Float!
+    recetaUrl: String
+  ): Venta!
+  confirmarVenta(ventaId: ID!): Venta!
+  compensarVenta(ventaId: ID!, motivo: String!): Boolean!
+}

@@ -1,0 +1,44 @@
+@startuml SecuenciaCU02
+skinparam monochrome false
+skinparam roundcorner 8
+autonumber
+
+participant "Ventas (Laravel)" as Ventas
+queue "RabbitMQ (Exchange: farmacia.events)" as Broker
+participant "Inventario (Spring Boot)" as Inventario
+database "PostgreSQL (Inventario)" as Postgres
+participant "Compras / Orquestador (Next.js)" as Orquestador
+database "DynamoDB (Compras)" as DynamoDB
+participant "API Proveedor" as Proveedor
+
+Ventas -> Broker : Publicar VentaConfirmadaEvent(productoId, cant: 5)
+Broker -> Inventario : Consumir VentaConfirmadaEvent
+Inventario -> Postgres : UPDATE lotes SET stock = stock - 5
+Postgres --> Inventario : OK (Nuevo stockTotal = 3 <= stockMinimo = 10)
+
+Inventario -> Postgres : INSERT INTO outbox (StockBajoMinimoEvent)
+Postgres --> Inventario : Commit Local ACID
+Inventario -> Broker : Publicar StockBajoMinimoEvent(productoId, faltante: 50)
+
+Broker -> Orquestador : Consumir StockBajoMinimoEvent
+Orquestador -> DynamoDB : PutItem OrdenDeCompra(id: "ORD-101", estado: "SOLICITADA")
+
+== Escenario Alterno: Fallo Forzado en Proveedor y Compensación ==
+
+Orquestador -> Proveedor : POST /pedidos { productoId, cantidad: 50 }
+Proveedor --> Orquestador : HTTP 503 Service Unavailable / Timeout
+
+note over Orquestador #FFCDD2
+  ¡Fallo detectado en el segundo paso!
+  El Orquestador inicia la COMPENSACIÓN hacia atrás.
+end note
+
+Orquestador -> DynamoDB : UpdateItem OrdenDeCompra(id: "ORD-101", estado: "CANCELADA")
+Orquestador -> Broker : Publicar CompensacionStockEvent(productoId, motivo: "PROVEEDOR_CAIDO")
+
+Broker -> Inventario : Consumir CompensacionStockEvent
+Inventario -> Postgres : UPDATE reservas SET estado = 'LIBERADA' WHERE producto_id = ...
+Postgres --> Inventario : Stock disponible restaurado a valor seguro
+Inventario -> Broker : Publicar AlertaReposicionUrgente(productoId)
+
+@enduml

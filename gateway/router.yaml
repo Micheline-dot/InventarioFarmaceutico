@@ -1,0 +1,28 @@
+supergraph:
+  listen: "0.0.0.0:4000"
+  path: /graphql
+  introspection: true
+
+  subgraphs:
+  inventario:
+    routing_url: http://service-inventario:8081/graphql
+  ventas:
+    routing_url: http://service-ventas:8082/graphql
+  compras:
+    routing_url: http://service-compras:3000/api/graphql
+
+cors:
+  origins:
+    - "*"
+  methods:
+    - GET
+    - POST
+    - OPTIONS
+  allow_credentials: false
+
+telemetry:
+  exporters:
+    metrics:
+      prometheus:        
+        listen: "0.0.0.0:9090"
+        path: /metrics

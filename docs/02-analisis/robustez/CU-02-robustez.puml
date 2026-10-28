@@ -1,0 +1,36 @@
+@startuml RobustezCU02
+skinparam monochrome false
+skinparam roundcorner 8
+
+actor "Sistema de Ventas" as VentasTrigger
+control "Evaluador Umbral Stock" as StockEval
+entity "Tabla Producto/Lote (Postgres)" as StockDB
+boundary "Broker RabbitMQ (Event Bus)" as EventBus
+control "Orquestador de Saga (Compras DDD)" as SagaOrch
+entity "Tabla OrdenesCompra (DynamoDB)" as DynamoOrders
+boundary "API Proveedor Mayorista" as SupplierAPI
+control "Manejador Compensación" as CompCtrl
+
+VentasTrigger -> StockEval : VentaConfirmadaEvent
+StockEval -> StockDB : Consultar stock_total vs stock_minimo
+StockDB --> StockEval : stock_total <= stock_minimo
+StockEval -> EventBus : Publicar StockBajoMinimoEvent
+
+EventBus -> SagaOrch : Consumir StockBajoMinimoEvent
+SagaOrch -> DynamoOrders : Crear OrdenDeCompra (estado: SOLICITADA)
+SagaOrch -> SupplierAPI : Solicitar despacho urgente
+
+alt Respuesta Proveedor Exitosa
+    SupplierAPI --> SagaOrch : Confirmación de pedido (Código Guía)
+    SagaOrch -> DynamoOrders : UPDATE OrdenDeCompra (estado: APROBADA)
+    SagaOrch -> EventBus : Publicar OrdenCompraGeneradaEvent
+else Fallo Proveedor / Timeout / Error de Crédito
+    SupplierAPI --> SagaOrch : Fallo 500 / Timeout
+    SagaOrch -> CompCtrl : Iniciar Compensación de Saga
+    CompCtrl -> DynamoOrders : UPDATE OrdenDeCompra (estado: CANCELADA)
+    CompCtrl -> EventBus : Publicar CompensacionStockEvent
+    EventBus -> StockEval : Revertir reservas pendientes / Notificar alerta
+    StockEval -> StockDB : Desmarcar reservas
+end
+
+@enduml
