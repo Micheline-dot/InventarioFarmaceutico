@@ -1,0 +1,57 @@
+@startuml SecuenciaCU05
+skinparam monochrome false
+skinparam roundcorner 8
+autonumber
+
+actor "Farmacéutico" as User
+participant "MF-Admin-Productos (React Remote)" as UI
+participant "Apollo Gateway Router" as Gateway
+participant "InventarioGraphQLController" as Controller
+participant "InventarioApplicationService" as Service
+participant "ProductoRepositoryAdapter" as RepoAdapter
+database "PostgreSQL (Inventario)" as Postgres
+participant "RabbitMQEventPublisherAdapter" as EventPublisher
+queue "RabbitMQ (farmacia.events)" as Broker
+
+User -> UI : Completar formulario "+ Nuevo Medicamento"
+UI -> Gateway : POST /graphql mutation crearProducto(input: {...})
+Gateway -> Controller : crearProducto(Map input)
+Controller -> Service : crearProducto(codigo, nombre, principio, concentracion, min, receta)
+
+Service -> RepoAdapter : existsByCodigoBarras(codigo)
+RepoAdapter -> Postgres : SELECT count(*) FROM productos WHERE codigo_barras = ?
+Postgres --> RepoAdapter : 0 (No existe)
+RepoAdapter --> Service : false
+
+Service -> Service : Instanciar entidad Producto (stockTotal: 0)
+Service -> RepoAdapter : save(producto)
+RepoAdapter -> Postgres : INSERT INTO productos (...) VALUES (...)
+Postgres --> RepoAdapter : ID generado
+RepoAdapter --> Service : Producto persistido
+
+Service -> EventPublisher : publish("producto.creado", eventPayload)
+EventPublisher -> Broker : basic_publish("farmacia.events", "producto.creado", json)
+
+Service --> Controller : Producto
+Controller --> Gateway : GraphQL Response { id, nombreComercial, stockTotal: 0 }
+Gateway --> UI : 200 OK con Producto creado
+UI --> User : Alerta visual "Producto creado" + actualización del listado
+
+== Registro de Lote Posterior ==
+
+User -> UI : Enviar "+ Lote" (N° Lote, 2027-10-31, 50 un.)
+UI -> Gateway : mutation registrarLote(input: {...})
+Gateway -> Controller : registrarLote(Map input)
+Controller -> Service : registrarLote(productoId, lote, fechaVenc, 50)
+Service -> RepoAdapter : findById(productoId)
+RepoAdapter --> Service : Producto encontrado
+Service -> Postgres : INSERT INTO lotes (numero_lote, fecha_vencimiento, stock) VALUES (...)
+Service -> Postgres : UPDATE productos SET stock_total = stock_total + 50 WHERE id = ...
+Service -> EventPublisher : publish("lote.creado", eventPayload)
+EventPublisher -> Broker : basic_publish("farmacia.events", "lote.creado", json)
+Service --> Controller : Lote
+Controller --> Gateway : GraphQL Response
+Gateway --> UI : 200 OK
+UI --> User : Notificación "Lote ingresado (+50 un.)"
+
+@enduml

@@ -29,6 +29,10 @@ type Mutation {
   reservarStock(productoId: ID!, ventaId: String!, cantidad: Int!): ReservaStock!
   liberarReserva(reservaId: ID!): Boolean!
   actualizarStockDelta(productoId: ID!, delta: Int!): Producto!
+  crearProducto(input: CrearProductoInput!): Producto!
+  actualizarProducto(input: ActualizarProductoInput!): Producto!
+  eliminarProducto(id: ID!): Boolean!
+  registrarLote(input: RegistrarLoteInput!): Lote!
 
   # Ventas
   registrarVentaOffline(idempotencyKey: String!, items: [ItemVentaInput!]!, total: Float!, recetaUrl: String): Venta!
@@ -118,4 +122,29 @@ input DetalleOrdenInput {
   productoId: String!
   cantidad: Int!
   costoUnitario: Float!
+}
+
+input CrearProductoInput {
+  codigoBarras: String!
+  nombreComercial: String!
+  principioActivo: String!
+  concentracion: String!
+  stockMinimo: Int
+  requiereReceta: Boolean
+}
+
+input ActualizarProductoInput {
+  id: ID!
+  nombreComercial: String!
+  principioActivo: String!
+  concentracion: String!
+  stockMinimo: Int
+  requiereReceta: Boolean
+}
+
+input RegistrarLoteInput {
+  productoId: ID!
+  numeroLote: String!
+  fechaVencimiento: String!
+  stockInicial: Int!
 }

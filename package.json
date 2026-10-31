@@ -14,6 +14,7 @@
     "test:saga:success": "node scripts/spike-02-graphql-federation-check.js",
     "test:saga:failure": "node scripts/spike-03-saga-compensation-check.js",
     "test:idempotency": "node scripts/spike-04-idempotency-check.js",
+    "test:adm-productos": "node scripts/test-adm-productos.js",
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",
     "infra:down": "docker compose -f infra/docker-compose.yml down",
     "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",

@@ -1,6 +1,12 @@
 import React, { useState, useEffect } from "react";
 import { VoiceReporter } from "./components/VoiceReporter";
 
+const RemoteAdminProductos = React.lazy(() =>
+  import("mf_productos/AdminProductosApp").catch(() =>
+    import("../../mf-admin-productos/src/AdminProductosApp")
+  )
+);
+
 export default function App() {
   const [activeTab, setActiveTab] = useState("ventas");
   const [isOnline, setIsOnline] = useState(navigator.onLine);
@@ -83,6 +89,22 @@ export default function App() {
           }}
         >
           📦 Lotes y Stock (MF Angular WebComponent)
+        </button>
+
+        <button
+          onClick={() => setActiveTab("productos")}
+          style={{
+            padding: "14px 20px",
+            background: activeTab === "productos" ? "white" : "transparent",
+            color: activeTab === "productos" ? "#0d47a1" : "white",
+            border: "none",
+            fontWeight: "bold",
+            cursor: "pointer",
+            borderTopLeftRadius: "6px",
+            borderTopRightRadius: "6px"
+          }}
+        >
+          📋 Adm. Productos (MF React)
         </button>
 
         <button
@@ -188,6 +210,12 @@ export default function App() {
               </div>
             </div>
           </div>
+        )}
+
+        {activeTab === "productos" && (
+          <React.Suspense fallback={<div style={{ padding: "20px", background: "white", borderRadius: "8px" }}>Cargando Módulo ADM de Productos...</div>}>
+            <RemoteAdminProductos />
+          </React.Suspense>
         )}
 
         {activeTab === "voz" && (

@@ -1,0 +1,16 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ProductoCreadoEvent",
+  "type": "object",
+  "required": ["productoId", "codigoBarras", "nombreComercial", "stockMinimo", "requiereReceta"],
+  "properties": {
+    "productoId": { "type": "string", "format": "uuid" },
+    "codigoBarras": { "type": "string" },
+    "nombreComercial": { "type": "string" },
+    "principioActivo": { "type": "string" },
+    "concentracion": { "type": "string" },
+    "stockMinimo": { "type": "integer", "minimum": 0 },
+    "requiereReceta": { "type": "boolean" },
+    "timestamp": { "type": "string", "format": "date-time" }
+  }
+}

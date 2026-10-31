@@ -8,25 +8,53 @@ import java.util.UUID;
 public class Producto {
     private final UUID id;
     private final String codigoBarras;
-    private final String nombreComercial;
-    private final String principioActivo;
-    private final String concentracion;
+    private String nombreComercial;
+    private String principioActivo;
+    private String concentracion;
     private int stockTotal;
-    private final int stockMinimo;
-    private final boolean requiereReceta;
+    private int stockMinimo;
+    private boolean requiereReceta;
     private final List<Lote> lotes;
 
     public Producto(UUID id, String codigoBarras, String nombreComercial, String principioActivo,
                     String concentracion, int stockTotal, int stockMinimo, boolean requiereReceta, List<Lote> lotes) {
+        if (codigoBarras == null || codigoBarras.isBlank()) {
+            throw new IllegalArgumentException("El código de barras no puede ser vacío");
+        }
+        if (nombreComercial == null || nombreComercial.isBlank()) {
+            throw new IllegalArgumentException("El nombre comercial no puede ser vacío");
+        }
         this.id = id != null ? id : UUID.randomUUID();
-        this.codigoBarras = codigoBarras;
-        this.nombreComercial = nombreComercial;
-        this.principioActivo = principioActivo;
-        this.concentracion = concentracion;
-        this.stockTotal = stockTotal;
-        this.stockMinimo = stockMinimo;
+        this.codigoBarras = codigoBarras.trim();
+        this.nombreComercial = nombreComercial.trim();
+        this.principioActivo = principioActivo != null ? principioActivo.trim() : "";
+        this.concentracion = concentracion != null ? concentracion.trim() : "";
+        this.stockTotal = Math.max(stockTotal, 0);
+        this.stockMinimo = Math.max(stockMinimo, 0);
         this.requiereReceta = requiereReceta;
         this.lotes = lotes != null ? new ArrayList<>(lotes) : new ArrayList<>();
+    }
+
+    public void actualizarDatosComerciales(String nombreComercial, String principioActivo,
+                                           String concentracion, int stockMinimo, boolean requiereReceta) {
+        if (nombreComercial == null || nombreComercial.isBlank()) {
+            throw new IllegalArgumentException("El nombre comercial no puede ser vacío");
+        }
+        if (stockMinimo < 0) {
+            throw new IllegalArgumentException("El stock mínimo no puede ser negativo");
+        }
+        this.nombreComercial = nombreComercial.trim();
+        this.principioActivo = principioActivo != null ? principioActivo.trim() : "";
+        this.concentracion = concentracion != null ? concentracion.trim() : "";
+        this.stockMinimo = stockMinimo;
+        this.requiereReceta = requiereReceta;
+    }
+
+    public void agregarLote(Lote lote) {
+        if (lote != null) {
+            this.lotes.add(lote);
+            this.stockTotal += lote.getStockDisponible();
+        }
     }
 
     public boolean estaBajoStockMinimo() {

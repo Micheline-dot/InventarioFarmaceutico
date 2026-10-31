@@ -114,7 +114,8 @@ farmacia/
 ├── web/
 │   ├── shell/            # Host React con Module Federation y reporter por voz
 │   ├── mf-ventas/        # Remoto React: punto de venta con cola IndexedDB
-│   └── mf-inventario/    # Remoto Angular: lotes envueltos como Web Component
+│   ├── mf-inventario/    # Remoto Angular: lotes envueltos como Web Component
+│   └── mf-admin-productos/ # Remoto React: administración de catálogo y medicamentos
 ├── mobile/               # React Native · SQLite · Modelo local TFLite
 ├── ai/
 │   ├── mcp-server/       # Servidor Model Context Protocol (tools para el agente)
@@ -143,12 +144,16 @@ npm run test:saga:failure
 
 # 4. Probar la deduplicación de idempotencia offline
 npm run test:idempotency
+
+# 5. Probar el módulo ADM de Producto
+npm run test:adm-productos
 ```
 
 ### Puertos Principales
 - **API Gateway (Apollo Router):** `http://localhost:4000/graphql`
 - **Shell Web (React Host):** `http://localhost:3001`
 - **MF Ventas (React Remote):** `http://localhost:3002`
+- **MF Adm. Productos (React Remote):** `http://localhost:3003`
 - **MF Inventario (Angular Remote):** `http://localhost:4200`
 - **RabbitMQ Dashboard:** `http://localhost:15672` (guest / guest)
 - **n8n Automation:** `http://localhost:5678`

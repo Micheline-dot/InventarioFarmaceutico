@@ -35,7 +35,8 @@ module.exports = {
       name: "shell",
       remotes: {
         mf_ventas: "mf_ventas@http://localhost:3002/remoteEntry.js",
-        mf_inventario: "mf_inventario@http://localhost:4200/remoteEntry.js"
+        mf_inventario: "mf_inventario@http://localhost:4200/remoteEntry.js",
+        mf_productos: "mf_productos@http://localhost:3003/remoteEntry.js"
       },
       shared: {
         react: { singleton: true, requiredVersion: "^18.2.0", eager: false },

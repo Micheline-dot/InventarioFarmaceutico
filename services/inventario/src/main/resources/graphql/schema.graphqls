@@ -1,4 +1,3 @@
-
 type Query {
   productos: [Producto!]!
   producto(id: ID!): Producto
@@ -19,6 +18,37 @@ type Mutation {
     productoId: String!
     delta: Int!
   ): Producto!
+
+  # Módulo ADM de Producto
+  crearProducto(input: CrearProductoInput!): Producto!
+  actualizarProducto(input: ActualizarProductoInput!): Producto!
+  eliminarProducto(id: ID!): Boolean!
+  registrarLote(input: RegistrarLoteInput!): Lote!
+}
+
+input CrearProductoInput {
+  codigoBarras: String!
+  nombreComercial: String!
+  principioActivo: String!
+  concentracion: String!
+  stockMinimo: Int
+  requiereReceta: Boolean
+}
+
+input ActualizarProductoInput {
+  id: ID!
+  nombreComercial: String!
+  principioActivo: String!
+  concentracion: String!
+  stockMinimo: Int
+  requiereReceta: Boolean
+}
+
+input RegistrarLoteInput {
+  productoId: ID!
+  numeroLote: String!
+  fechaVencimiento: String!
+  stockInicial: Int!
 }
 
 type Producto {

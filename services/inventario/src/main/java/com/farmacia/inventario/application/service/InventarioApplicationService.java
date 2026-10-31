@@ -5,6 +5,7 @@ import com.farmacia.inventario.domain.model.Lote;
 import com.farmacia.inventario.domain.model.Producto;
 import com.farmacia.inventario.domain.model.ReservaStock;
 import com.farmacia.inventario.domain.port.in.ActualizarStockDeltaUseCase;
+import com.farmacia.inventario.domain.port.in.AdministrarProductoUseCase;
 import com.farmacia.inventario.domain.port.in.ConsultarStockUseCase;
 import com.farmacia.inventario.domain.port.in.LiberarReservaUseCase;
 import com.farmacia.inventario.domain.port.in.ReservarStockUseCase;
@@ -15,6 +16,8 @@ import com.farmacia.inventario.domain.port.out.ReservaRepositoryPort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,7 +30,8 @@ public class InventarioApplicationService implements
         ConsultarStockUseCase, 
         ReservarStockUseCase, 
         LiberarReservaUseCase, 
-        ActualizarStockDeltaUseCase {
+        ActualizarStockDeltaUseCase,
+        AdministrarProductoUseCase {
 
     private final ProductoRepositoryPort productoRepo;
     private final LoteRepositoryPort loteRepo;
@@ -159,5 +163,113 @@ public class InventarioApplicationService implements
                 .orElseThrow(() -> new IllegalArgumentException("Producto no encontrado: " + productoId));
         producto.aplicarDelta(delta);
         return productoRepo.save(producto);
+    }
+
+    // --- AdministrarProductoUseCase (Módulo ADM de Producto) ---
+
+    @Override
+    public Producto crearProducto(String codigoBarras, String nombreComercial, String principioActivo,
+                                  String concentracion, int stockMinimo, boolean requiereReceta) {
+        if (productoRepo.existsByCodigoBarras(codigoBarras)) {
+            throw new IllegalArgumentException("Ya existe un producto con el código de barras: " + codigoBarras);
+        }
+
+        Producto nuevo = new Producto(
+                UUID.randomUUID(),
+                codigoBarras,
+                nombreComercial,
+                principioActivo,
+                concentracion,
+                0, // stock inicial 0 hasta asignar lotes
+                stockMinimo,
+                requiereReceta,
+                new ArrayList<>()
+        );
+        Producto guardado = productoRepo.save(nuevo);
+
+        Map<String, Object> event = new HashMap<>();
+        event.put("productoId", guardado.getId().toString());
+        event.put("codigoBarras", guardado.getCodigoBarras());
+        event.put("nombreComercial", guardado.getNombreComercial());
+        event.put("principioActivo", guardado.getPrincipioActivo());
+        event.put("concentracion", guardado.getConcentracion());
+        event.put("stockMinimo", guardado.getStockMinimo());
+        event.put("requiereReceta", guardado.isRequiereReceta());
+        eventPublisher.publish("producto.creado", event);
+
+        return guardado;
+    }
+
+    @Override
+    public Producto actualizarProducto(UUID id, String nombreComercial, String principioActivo,
+                                       String concentracion, int stockMinimo, boolean requiereReceta) {
+        Producto producto = productoRepo.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Producto no encontrado con ID: " + id));
+
+        producto.actualizarDatosComerciales(nombreComercial, principioActivo, concentracion, stockMinimo, requiereReceta);
+        Producto actualizado = productoRepo.save(producto);
+
+        Map<String, Object> event = new HashMap<>();
+        event.put("productoId", actualizado.getId().toString());
+        event.put("nombreComercial", actualizado.getNombreComercial());
+        event.put("stockMinimo", actualizado.getStockMinimo());
+        event.put("requiereReceta", actualizado.isRequiereReceta());
+        eventPublisher.publish("producto.actualizado", event);
+
+        return actualizado;
+    }
+
+    @Override
+    public boolean eliminarProducto(UUID id) {
+        Producto producto = productoRepo.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Producto no encontrado con ID: " + id));
+
+        if (producto.getStockTotal() > 0) {
+            throw new IllegalStateException("No se puede eliminar un producto con stock físico activo (" + producto.getStockTotal() + " unidades)");
+        }
+
+        productoRepo.deleteById(id);
+
+        Map<String, Object> event = new HashMap<>();
+        event.put("productoId", id.toString());
+        eventPublisher.publish("producto.eliminado", event);
+
+        return true;
+    }
+
+    @Override
+    public Lote registrarLote(UUID productoId, String numeroLote, LocalDate fechaVencimiento, int stockInicial) {
+        Producto producto = productoRepo.findById(productoId)
+                .orElseThrow(() -> new IllegalArgumentException("Producto no encontrado con ID: " + productoId));
+
+        if (stockInicial <= 0) {
+            throw new IllegalArgumentException("El stock inicial del lote debe ser mayor a 0");
+        }
+        if (fechaVencimiento.isBefore(LocalDate.now())) {
+            throw new IllegalArgumentException("No se puede ingresar un lote con fecha de caducidad pasada");
+        }
+
+        Lote lote = new Lote(
+                UUID.randomUUID(),
+                productoId,
+                numeroLote,
+                fechaVencimiento,
+                stockInicial
+        );
+        Lote loteGuardado = loteRepo.save(lote);
+
+        // Actualizar stock total del producto
+        producto.aplicarDelta(stockInicial);
+        productoRepo.save(producto);
+
+        Map<String, Object> event = new HashMap<>();
+        event.put("loteId", loteGuardado.getId().toString());
+        event.put("productoId", productoId.toString());
+        event.put("numeroLote", numeroLote);
+        event.put("fechaVencimiento", fechaVencimiento.toString());
+        event.put("stockInicial", stockInicial);
+        eventPublisher.publish("lote.creado", event);
+
+        return loteGuardado;
     }
 }

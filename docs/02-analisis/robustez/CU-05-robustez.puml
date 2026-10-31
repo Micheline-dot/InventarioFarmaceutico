@@ -1,0 +1,43 @@
+@startuml RobustezCU05
+skinparam monochrome false
+skinparam roundcorner 8
+
+actor "Administrador / Farmacéutico" as Admin
+boundary "Pantalla Catálogo (MF-Admin-Productos)" as UI
+boundary "Modal Alta / Edición Producto" as ModalUI
+boundary "Modal Ingreso de Lote" as LoteUI
+control "Gateway Apollo Router" as Gateway
+control "Controlador Adm. Producto (Hexagonal)" as AdmCtrl
+control "Validador Reglas Farmacéuticas" as RulesCtrl
+entity "Tabla Productos (PostgreSQL)" as ProductoDB
+entity "Tabla Lotes (PostgreSQL)" as LoteDB
+boundary "Broker RabbitMQ" as EventBus
+
+Admin -> UI : Abrir módulo ADM de Producto
+UI -> Gateway : Query { productos { id nombre stockTotal lotes } }
+Gateway -> AdmCtrl : Consultar catálogo
+AdmCtrl -> ProductoDB : SELECT * FROM productos
+ProductoDB --> UI : Catálogo renderizado con métricas
+
+Admin -> ModalUI : Ingresar datos de nuevo medicamento
+ModalUI -> Gateway : Mutation crearProducto(input)
+Gateway -> AdmCtrl : crearProducto(codigo, nombre, ...)
+AdmCtrl -> RulesCtrl : Validar código de barras único
+alt Código ya existe
+    RulesCtrl --> ModalUI : Error: Código duplicado
+else Código válido
+    AdmCtrl -> ProductoDB : INSERT INTO productos (stock=0)
+    AdmCtrl -> EventBus : Publicar producto.creado
+    ProductoDB --> UI : Producto agregado al catálogo
+end
+
+Admin -> LoteUI : Registrar lote (N° Lote, Caducidad, Cantidad)
+LoteUI -> Gateway : Mutation registrarLote(input)
+Gateway -> AdmCtrl : registrarLote(prodId, lote, vence, cant)
+AdmCtrl -> RulesCtrl : Validar fecha vencimiento futura
+AdmCtrl -> LoteDB : INSERT INTO lotes
+AdmCtrl -> ProductoDB : UPDATE productos SET stock = stock + cant
+AdmCtrl -> EventBus : Publicar lote.creado
+LoteDB --> UI : Stock físico actualizado con semáforo
+
+@enduml

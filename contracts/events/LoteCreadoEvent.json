@@ -1,0 +1,14 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "LoteCreadoEvent",
+  "type": "object",
+  "required": ["loteId", "productoId", "numeroLote", "fechaVencimiento", "stockInicial"],
+  "properties": {
+    "loteId": { "type": "string", "format": "uuid" },
+    "productoId": { "type": "string", "format": "uuid" },
+    "numeroLote": { "type": "string" },
+    "fechaVencimiento": { "type": "string", "format": "date" },
+    "stockInicial": { "type": "integer", "minimum": 1 },
+    "timestamp": { "type": "string", "format": "date-time" }
+  }
+}

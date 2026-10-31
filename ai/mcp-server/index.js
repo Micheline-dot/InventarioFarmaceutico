@@ -52,6 +52,38 @@ const MCP_TOOLS = [
       },
       required: ["productoId", "cantidad"]
     }
+  },
+  {
+    name: "crear_producto_catalogo",
+    description: "Registra un nuevo medicamento en el catálogo central farmacéutico (Módulo ADM).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        codigoBarras: { type: "string", description: "Código de barras único del medicamento" },
+        nombreComercial: { type: "string", description: "Nombre comercial del producto" },
+        principioActivo: { type: "string", description: "Principio activo farmacológico" },
+        concentracion: { type: "string", description: "Concentración o dosis (ej: 500 mg)" },
+        stockMinimo: { type: "number", description: "Stock mínimo de seguridad para reposición" },
+        requiereReceta: { type: "boolean", description: "Indica si es medicamento controlado" }
+      },
+      required: ["codigoBarras", "nombreComercial"]
+    }
+  },
+  {
+    name: "actualizar_producto_catalogo",
+    description: "Actualiza los datos comerciales, stock mínimo o régimen de receta de un medicamento existente.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "ID único del producto a actualizar" },
+        nombreComercial: { type: "string" },
+        principioActivo: { type: "string" },
+        concentracion: { type: "string" },
+        stockMinimo: { type: "number" },
+        requiereReceta: { type: "boolean" }
+      },
+      required: ["id", "nombreComercial"]
+    }
   }
 ];
 
@@ -159,6 +191,29 @@ async function ejecutarHerramienta(nombre, args = {}) {
         productoId: args.productoId,
         cantidad: args.cantidad || 50,
         estado: "SOLICITADA"
+      };
+
+    case "crear_producto_catalogo":
+      return {
+        mensaje: "Producto dado de alta en catálogo farmacéutico (Módulo ADM)",
+        productoId: `prod-mcp-${Date.now()}`,
+        codigoBarras: args.codigoBarras,
+        nombreComercial: args.nombreComercial,
+        principioActivo: args.principioActivo || "Sin especificar",
+        concentracion: args.concentracion || "Dosis estándar",
+        stockMinimo: args.stockMinimo || 10,
+        requiereReceta: !!args.requiereReceta,
+        stockTotal: 0
+      };
+
+    case "actualizar_producto_catalogo":
+      return {
+        mensaje: "Producto actualizado en catálogo farmacéutico (Módulo ADM)",
+        productoId: args.id,
+        nombreComercial: args.nombreComercial,
+        stockMinimo: args.stockMinimo || 10,
+        requiereReceta: !!args.requiereReceta,
+        actualizadoEn: new Date().toISOString()
       };
 
     default:
