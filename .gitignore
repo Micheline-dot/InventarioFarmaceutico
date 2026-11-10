@@ -52,3 +52,5 @@ postgres_data/
 mongo_data/
 dynamodb_data/
 n8n_data/
+.pytest_cache/
+data/

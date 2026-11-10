@@ -1,103 +1,151 @@
 """
 Servicio de Infraestructura de Modelos de IA (FastAPI)
-NOTA ARQUITECTÓNICA: Este componente es un servicio de soporte de infraestructura,
-NO es un microservicio del dominio. No posee reglas de negocio de farmacia ni base de datos propia.
+
+NOTA ARQUITECTÓNICA: es un servicio de soporte de inferencia, NO un
+microservicio del dominio. No posee reglas de negocio de farmacia ni base de
+datos de negocio: recibe series o imágenes y devuelve resultados numéricos.
+Quien decide qué hacer con ellos (reponer, alertar) son los microservicios.
 """
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
-from typing import List, Optional
+from __future__ import annotations
+
 import os
+import time
+from dataclasses import asdict
+from pathlib import Path
+from typing import List, Optional
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+
+import pronostico
+import vision
+
+CATALOGO = vision.CatalogoReferencia(Path(os.environ.get("CATALOGO_PATH", "data/catalogo.json")))
 
 app = FastAPI(
     title="Servicio de Modelos de IA - Farmacia",
-    description="Infraestructura de inferencia para visión computacional y predicción de demanda",
-    version="1.0.0"
+    description="Inferencia para predicción de demanda y visión sobre estantes",
+    version="2.0.0",
 )
 
-class ClassifyRequest(BaseModel):
-    image_base64: Optional[str] = None
-    image_url: Optional[str] = None
 
-class BoundingBox(BaseModel):
-    x: int
-    y: int
-    width: int
-    height: int
-    label: str
-    confidence: float
+class ImagenRequest(BaseModel):
+    image_base64: str = Field(..., description="Imagen PNG/JPEG en base64 (admite data URL)")
+
+
+class CatalogoRequest(ImagenRequest):
+    codigo_barras: str
+    nombre: str
+
 
 class DemandRequest(BaseModel):
     producto_id: str
-    historico_ventas_dias: List[int]
-    dias_proyeccion: int = 14
+    historico_ventas_dias: List[float] = Field(..., min_length=1, description="Unidades vendidas por día, de la más antigua a la más reciente")
+    dias_proyeccion: int = Field(14, ge=1, le=90)
+    lead_time_dias: int = Field(3, ge=1, le=60, description="Plazo de entrega del proveedor")
+    nivel_servicio: float = Field(0.95, ge=0.5, lt=1.0)
+
 
 @app.get("/")
 def health_check():
     return {
         "status": "online",
         "service": "ai-models-infrastructure",
-        "role": "Soporte de inferencia (No es microservicio de negocio)"
+        "role": "Soporte de inferencia (No es microservicio de negocio)",
+        "catalogo_vision": len(CATALOGO.productos()),
     }
 
-@app.post("/vision/classify")
-def classify_medicine_box(req: ClassifyRequest):
-    """
-    Clasifica una caja de medicamento a partir de imagen utilizando modelo profundo.
-    """
-    return {
-        "producto_detectado": "Amoxicilina 500mg 16 Cápsulas",
-        "codigo_barras_inferido": "7800012345678",
-        "confianza": 0.978,
-        "lote_ocr": "LT-AMX-2026-01",
-        "fecha_caducidad_ocr": "2027-06-30",
-        "tiempo_inferencia_ms": 142
-    }
-
-@app.post("/vision/count-shelf")
-def count_shelf_boxes(video_or_image_id: Optional[str] = None):
-    """
-    Requisito 8: Conteo y detección de cajas de medicamentos en un estante/góndola.
-    """
-    detections = [
-        BoundingBox(x=120, y=80, width=90, height=130, label="Amoxicilina 500mg", confidence=0.96),
-        BoundingBox(x=225, y=80, width=90, height=130, label="Amoxicilina 500mg", confidence=0.94),
-        BoundingBox(x=330, y=82, width=88, height=128, label="Amoxicilina 500mg", confidence=0.91),
-        BoundingBox(x=120, y=240, width=95, height=140, label="Ibuprofeno 600mg", confidence=0.98),
-        BoundingBox(x=230, y=242, width=92, height=138, label="Ibuprofeno 600mg", confidence=0.95),
-    ]
-
-    return {
-        "total_cajas_detectadas": len(detections),
-        "conteo_por_producto": {
-            "Amoxicilina 500mg": 3,
-            "Ibuprofeno 600mg": 2
-        },
-        "cajas_detectadas": [d.dict() for d in detections],
-        "espacio_vacio_detectado": False
-    }
 
 @app.post("/demanda/predict")
 def predict_demand(req: DemandRequest):
-    """
-    Predice la demanda de medicamentos para los próximos N días.
-    """
-    ventas = req.historico_ventas_dias or [12, 14, 11, 15, 18, 9, 13]
-    promedio_diario = sum(ventas) / max(len(ventas), 1)
+    try:
+        resultado = pronostico.pronosticar(
+            req.historico_ventas_dias,
+            horizonte=req.dias_proyeccion,
+            lead_time_dias=req.lead_time_dias,
+            nivel_servicio=req.nivel_servicio,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
 
-    proyeccion = [round(promedio_diario * (1 + 0.05 * (i % 3))) for i in range(req.dias_proyeccion)]
-    demanda_total = sum(proyeccion)
-    stock_seguridad_sugerido = round(promedio_diario * 4)
-
+    datos = asdict(resultado)
     return {
         "producto_id": req.producto_id,
         "dias_proyeccion": req.dias_proyeccion,
-        "demanda_total_estimada": demanda_total,
-        "stock_seguridad_recomendado": stock_seguridad_sugerido,
-        "punto_de_reorden_sugerido": round(promedio_diario * 6),
-        "proyeccion_diaria": proyeccion
+        "modelo": datos["modelo"],
+        "parametros": datos["parametros"],
+        "error_medio_absoluto": datos["mae"],
+        "demanda_total_estimada": datos["demanda_total"],
+        "stock_seguridad_recomendado": datos["stock_seguridad"],
+        "punto_de_reorden_sugerido": datos["punto_reorden"],
+        "nivel_servicio": datos["nivel_servicio"],
+        "lead_time_dias": datos["lead_time_dias"],
+        "proyeccion_diaria": datos["proyeccion"],
+        "advertencias": datos["advertencias"],
     }
+
+
+@app.post("/vision/count-shelf")
+def count_shelf_boxes(req: ImagenRequest):
+    """Requisito 8: conteo de cajas de medicamentos en un estante."""
+    imagen = _imagen(req.image_base64)
+    inicio = time.perf_counter()
+    cajas, ocupacion = vision.contar_cajas(imagen)
+    return {
+        "total_cajas_detectadas": len(cajas),
+        "cajas_detectadas": vision.cajas_a_dict(cajas),
+        "ocupacion_estante": ocupacion,
+        "espacio_vacio_detectado": ocupacion < 0.35,
+        "metodo": "segmentacion_clasica",
+        "tiempo_inferencia_ms": round((time.perf_counter() - inicio) * 1000, 1),
+    }
+
+
+@app.post("/vision/classify")
+def classify_medicine_box(req: ImagenRequest):
+    """CU-04: identifica el producto comparando con el catálogo de referencia."""
+    imagen = _imagen(req.image_base64)
+    inicio = time.perf_counter()
+    try:
+        ranking = CATALOGO.clasificar(imagen)
+    except vision.SinCatalogoError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+
+    mejor = ranking[0]
+    return {
+        "producto_detectado": mejor["nombre"],
+        "codigo_barras_inferido": mejor["codigo_barras"],
+        "confianza": mejor["similitud"],
+        # Por debajo de este umbral se pide confirmación al usuario en lugar de asumir.
+        "requiere_confirmacion": mejor["similitud"] < 0.85,
+        "alternativas": ranking[1:],
+        "metodo": "knn_histograma_hsv",
+        "tiempo_inferencia_ms": round((time.perf_counter() - inicio) * 1000, 1),
+    }
+
+
+@app.post("/vision/catalogo", status_code=201)
+def registrar_referencia(req: CatalogoRequest):
+    try:
+        total = CATALOGO.registrar(req.codigo_barras, req.nombre, _imagen(req.image_base64))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    return {"registrado": req.codigo_barras, "imagenes_en_catalogo": total}
+
+
+@app.get("/vision/catalogo")
+def listar_catalogo():
+    return {"productos": CATALOGO.productos()}
+
+
+def _imagen(b64: str):
+    try:
+        return vision.decodificar(b64)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
 
 if __name__ == "__main__":
     import uvicorn
-    port = int(os.environ.get("PORT", 8085))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+
+    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", 8085)))
