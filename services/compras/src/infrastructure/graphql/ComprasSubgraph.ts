@@ -1,104 +1,78 @@
+import { readFileSync } from "fs";
+import { join } from "path";
 import { ApolloServer } from "@apollo/server";
-import { expressMiddleware } from "@apollo/server/express4";
 import { buildSubgraphSchema } from "@apollo/subgraph";
 import gql from "graphql-tag";
-import { IOrdenCompraRepository } from "../../domain/repositories/IOrdenCompraRepository";
-import { IIdempotenciaRepository } from "../../domain/repositories/IIdempotenciaRepository";
 import { CrearOrdenCompraHandler } from "../../application/commands/CrearOrdenCompraCommand";
+import { OrdenDeCompra } from "../../domain/aggregates/OrdenDeCompra";
+import { SagaVenta } from "../../domain/aggregates/SagaVenta";
+import { IIdempotenciaRepository } from "../../domain/repositories/IIdempotenciaRepository";
+import { IOrdenCompraRepository } from "../../domain/repositories/IOrdenCompraRepository";
+import { ISagaVentaRepository } from "../../domain/repositories/ISagaVentaRepository";
 import { ClaveIdempotencia } from "../../domain/value-objects/ClaveIdempotencia";
 
-const typeDefs = gql`
-  extend schema
-    @link(url: "https://specs.apollo.dev/federation/v2.0",
-          import: ["@key", "@shareable"])
-
-  type OrdenDeCompra @key(fields: "id") {
-    id: ID!
-    proveedorId: String!
-    proveedorNombre: String!
-    estado: String!
-    fechaEmision: String!
-    montoTotal: Float!
-    detalles: [DetalleOrden!]!
-  }
-
-  type DetalleOrden {
-    productoId: String!
-    cantidad: Int!
-    costoUnitario: Float!
-    subtotal: Float!
-  }
-
-  type Query {
-    ordenesCompra: [OrdenDeCompra!]!
-    ordenCompra(id: ID!): OrdenDeCompra
-    ordenesRecientes(dias: Int): [OrdenDeCompra!]!
-  }
-
-  input DetalleOrdenInput {
-    productoId: String!
-    cantidad: Int!
-    costoUnitario: Float!
-  }
-
-  type Mutation {
-    crearOrdenCompra(
-      proveedorId: String!
-      proveedorNombre: String!
-      detalles: [DetalleOrdenInput!]!
-    ): OrdenDeCompra!
-    verificarIdempotencia(clave: String!): Boolean!
-  }
-`;
+/** El SDL vive en un .graphql: es la fuente que también usa la composición del supergrafo. */
+export const SDL_COMPRAS = readFileSync(join(__dirname, "compras.graphql"), "utf8");
 
 export function createComprasSubgraphServer(
   ordenRepo: IOrdenCompraRepository,
-  idempotenciaRepo: IIdempotenciaRepository
+  idempotenciaRepo: IIdempotenciaRepository,
+  sagaRepo: ISagaVentaRepository
 ): ApolloServer {
   const handler = new CrearOrdenCompraHandler(ordenRepo);
+  const referenciaProducto = (productoId: string) => ({ __typename: "Producto", id: productoId });
 
   const resolvers = {
     Query: {
-      ordenesCompra: async () => {
-        const list = await ordenRepo.findAll();
-        return list.map(mapOrdenToGql);
-      },
+      ordenesCompra: async () => (await ordenRepo.findAll()).map(mapOrden),
       ordenCompra: async (_: unknown, args: { id: string }) => {
         const item = await ordenRepo.findById(args.id);
-        return item ? mapOrdenToGql(item) : null;
+        return item ? mapOrden(item) : null;
       },
-      ordenesRecientes: async (_: unknown, args: { dias?: number }) => {
-        const list = await ordenRepo.findRecent(args.dias || 7);
-        return list.map(mapOrdenToGql);
-      }
+      ordenesRecientes: async (_: unknown, args: { dias?: number }) =>
+        (await ordenRepo.findRecent(args.dias || 7)).map(mapOrden),
+      sagaVenta: async (_: unknown, args: { ventaId: string }) => {
+        const saga = await sagaRepo.findById(args.ventaId);
+        return saga ? mapSaga(saga) : null;
+      },
+      sagasVenta: async (_: unknown, args: { limite?: number }) =>
+        (await sagaRepo.findRecent(args.limite ?? 20)).map(mapSaga)
     },
     Mutation: {
-      crearOrdenCompra: async (_: unknown, args: any) => {
-        const orden = await handler.execute({
-          proveedorId: args.proveedorId,
-          proveedorNombre: args.proveedorNombre,
-          detalles: args.detalles
-        });
-        return mapOrdenToGql(orden);
-      },
-      verificarIdempotencia: async (_: unknown, args: { clave: string }) => {
-        const clave = new ClaveIdempotencia(args.clave);
-        return await idempotenciaRepo.registrarSiNoExiste(clave, JSON.stringify({ verified: true }));
-      }
+      crearOrdenCompra: async (_: unknown, args: any) => mapOrden(await handler.execute({
+        proveedorId: args.proveedorId,
+        proveedorNombre: args.proveedorNombre,
+        detalles: args.detalles
+      })),
+      verificarIdempotencia: async (_: unknown, args: { clave: string }) =>
+        idempotenciaRepo.registrarSiNoExiste(new ClaveIdempotencia(args.clave), JSON.stringify({ verified: true }))
     },
     OrdenDeCompra: {
       __resolveReference: async (reference: { id: string }) => {
         const item = await ordenRepo.findById(reference.id);
-        return item ? mapOrdenToGql(item) : null;
+        return item ? mapOrden(item) : null;
+      }
+    },
+    DetalleOrden: {
+      producto: (d: { productoId: string }) => referenciaProducto(d.productoId)
+    },
+    ItemSaga: {
+      producto: (i: { productoId: string }) => referenciaProducto(i.productoId)
+    },
+    SagaVenta: {
+      ordenReposicion: async (s: { ordenReposicionId?: string }) => {
+        if (!s.ordenReposicionId) return null;
+        const orden = await ordenRepo.findById(s.ordenReposicionId);
+        return orden ? mapOrden(orden) : null;
       }
     }
   };
 
-  const schema = buildSubgraphSchema([{ typeDefs, resolvers }]);
+  const schema = buildSubgraphSchema([{ typeDefs: gql(SDL_COMPRAS), resolvers: resolvers as any }]);
   return new ApolloServer({ schema });
 }
 
-function mapOrdenToGql(o: any) {
+function mapOrden(o: OrdenDeCompra) {
   return {
     id: o.getOrdenId(),
     proveedorId: o.getProveedorId(),
@@ -106,6 +80,20 @@ function mapOrdenToGql(o: any) {
     estado: o.getEstado(),
     fechaEmision: o.getFechaEmision().toISOString(),
     montoTotal: o.calcularMontoTotal(),
+    motivoCancelacion: o.getMotivoCancelacion() ?? null,
     detalles: o.getDetalles()
+  };
+}
+
+function mapSaga(s: SagaVenta) {
+  return {
+    ventaId: s.getVentaId(),
+    estado: s.getEstado(),
+    motivo: s.getMotivo() ?? null,
+    ordenReposicionId: s.getOrdenReposicionId(),
+    items: s.getItems(),
+    historial: s.getHistorial(),
+    creadaEn: s.getCreadaEn().toISOString(),
+    actualizadaEn: s.getActualizadaEn().toISOString()
   };
 }

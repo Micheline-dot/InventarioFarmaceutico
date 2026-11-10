@@ -75,7 +75,7 @@ export class OrdenDeCompra {
   public getProveedorId(): string { return this.proveedorId; }
   public getProveedorNombre(): string { return this.proveedorNombre; }
   public getEstado(): EstadoOrden { return this.estado; }
-  public getDetalles(): ReadonlyArray<IDalleOrdenSafe> {
+  public getDetalles(): ReadonlyArray<IDetalleOrdenSafe> {
     return this.detalles.map(d => ({
       productoId: d.productoId,
       cantidad: d.cantidad.getValor(),
@@ -87,7 +87,7 @@ export class OrdenDeCompra {
   public getMotivoCancelacion(): string | undefined { return this.motivoCancelacion; }
 }
 
-export interface IDalleOrdenSafe {
+export interface IDetalleOrdenSafe {
   productoId: string;
   cantidad: number;
   costoUnitario: number;

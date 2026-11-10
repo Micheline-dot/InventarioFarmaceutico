@@ -4,8 +4,9 @@
   "description": "Microservicio de Compras, Saga Orchestrator e Idempotencia - DDD con TypeScript y DynamoDB",
   "scripts": {
     "dev": "ts-node src/server.ts",
-    "build": "tsc",
+    "build": "tsc && node scripts/copiar-sdl.js dist",
     "start": "node dist/server.js",
+    "test": "tsc -p tsconfig.test.json && node scripts/copiar-sdl.js build-test && node --test \"build-test/test/**/*.test.js\"",
     "check-architecture": "depcruise --config .dependency-cruiser.js src"
   },
   "dependencies": {

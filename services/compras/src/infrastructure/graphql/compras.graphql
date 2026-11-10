@@ -1,0 +1,81 @@
+# Subgrafo Compras (Node/TypeScript · DynamoDB · DDD) — orquestador de la saga.
+#
+# Fuente de verdad del subgrafo: `npm run graphql:compose` copia este archivo a
+# contracts/graphql/compras.graphql antes de componer el supergrafo.
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.0",
+        import: ["@key", "@shareable"])
+
+# Referencia a la entidad que pertenece a Inventario. Compras solo conoce el id;
+# el gateway completa nombre, stock, etc. consultando el subgrafo de Inventario.
+type Producto @key(fields: "id", resolvable: false) {
+  id: ID!
+}
+
+type OrdenDeCompra @key(fields: "id") {
+  id: ID!
+  proveedorId: String!
+  proveedorNombre: String!
+  estado: String!
+  fechaEmision: String!
+  montoTotal: Float!
+  motivoCancelacion: String
+  detalles: [DetalleOrden!]!
+}
+
+type DetalleOrden {
+  productoId: String!
+  producto: Producto!
+  cantidad: Int!
+  costoUnitario: Float!
+  subtotal: Float!
+}
+
+type PasoSaga {
+  paso: String!
+  resultado: String!
+  detalle: String!
+  fecha: String!
+}
+
+type ItemSaga {
+  productoId: String!
+  producto: Producto!
+  cantidad: Int!
+}
+
+# Estado de una saga de venta, para observar en la defensa cada paso y su
+# compensación sin tener que leer logs.
+type SagaVenta {
+  ventaId: ID!
+  estado: String!
+  motivo: String
+  ordenReposicion: OrdenDeCompra
+  items: [ItemSaga!]!
+  historial: [PasoSaga!]!
+  creadaEn: String!
+  actualizadaEn: String!
+}
+
+type Query {
+  ordenesCompra: [OrdenDeCompra!]!
+  ordenCompra(id: ID!): OrdenDeCompra
+  ordenesRecientes(dias: Int): [OrdenDeCompra!]!
+  sagaVenta(ventaId: ID!): SagaVenta
+  sagasVenta(limite: Int): [SagaVenta!]!
+}
+
+input DetalleOrdenInput {
+  productoId: String!
+  cantidad: Int!
+  costoUnitario: Float!
+}
+
+type Mutation {
+  crearOrdenCompra(
+    proveedorId: String!
+    proveedorNombre: String!
+    detalles: [DetalleOrdenInput!]!
+  ): OrdenDeCompra!
+  verificarIdempotencia(clave: String!): Boolean!
+}

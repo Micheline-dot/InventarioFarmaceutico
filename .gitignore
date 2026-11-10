@@ -5,6 +5,10 @@ target/
 .gradle/
 dist/
 .next/
+build-test/
+__pycache__/
+*.pyc
+.venv/
 
 # Salidas de compilación de IDE y Gradle.
 #

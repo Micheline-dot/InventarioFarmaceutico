@@ -16,6 +16,7 @@ import {
 
 const TABLA_IDEMPOTENCIA = "IdempotencyKeys";
 const TABLA_ORDENES = "OrdenesCompra";
+const TABLA_SAGAS = "SagasVenta";
 
 async function existeTabla(client: DynamoDBClient, nombre: string): Promise<boolean> {
   try {
@@ -58,12 +59,26 @@ async function crearTablaOrdenes(client: DynamoDBClient): Promise<void> {
   console.log(`[Compras] Tabla ${TABLA_ORDENES} creada.`);
 }
 
+async function crearTablaSagas(client: DynamoDBClient): Promise<void> {
+  await client.send(new CreateTableCommand({
+    TableName: TABLA_SAGAS,
+    KeySchema: [{ AttributeName: "venta_id", KeyType: "HASH" }],
+    AttributeDefinitions: [{ AttributeName: "venta_id", AttributeType: "S" }],
+    BillingMode: "PAY_PER_REQUEST"
+  }));
+
+  console.log(`[Compras] Tabla ${TABLA_SAGAS} creada.`);
+}
+
 export async function asegurarEsquemaDynamoDB(client: DynamoDBClient): Promise<void> {
   if (!await existeTabla(client, TABLA_IDEMPOTENCIA)) {
     await crearTablaIdempotencia(client);
   }
   if (!await existeTabla(client, TABLA_ORDENES)) {
     await crearTablaOrdenes(client);
+  }
+  if (!await existeTabla(client, TABLA_SAGAS)) {
+    await crearTablaSagas(client);
   }
   console.log("[Compras] Esquema de DynamoDB verificado.");
 }

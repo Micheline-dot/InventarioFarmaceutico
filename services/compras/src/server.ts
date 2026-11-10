@@ -5,9 +5,14 @@ import { getDynamoDBClient } from "./infrastructure/dynamodb/DynamoDBClient";
 import { asegurarEsquemaDynamoDB } from "./infrastructure/dynamodb/DynamoDBBootstrap";
 import { DynamoDBOrdenRepository } from "./infrastructure/dynamodb/DynamoDBOrdenRepository";
 import { DynamoDBIdempotenciaRepository } from "./infrastructure/dynamodb/DynamoDBIdempotenciaRepository";
+import { DynamoDBSagaRepository } from "./infrastructure/dynamodb/DynamoDBSagaRepository";
 import { RabbitMQSagaPublisher } from "./infrastructure/messaging/RabbitMQSagaPublisher";
 import { RabbitMQSagaConsumer } from "./infrastructure/messaging/RabbitMQSagaConsumer";
+import { InyectorFallos } from "./infrastructure/proveedor/InyectorFallos";
+import { HttpProveedorGateway, ProveedorSimuladoGateway } from "./infrastructure/proveedor/ProveedorGateways";
 import { SagaOrchestrator } from "./application/orchestrator/SagaOrchestrator";
+import { GenerarOrdenReposicionHandler } from "./application/commands/GenerarOrdenReposicionHandler";
+import { IProveedorGateway } from "./application/ports/IProveedorGateway";
 import { createComprasSubgraphServer } from "./infrastructure/graphql/ComprasSubgraph";
 import { ClaveIdempotencia } from "./domain/value-objects/ClaveIdempotencia";
 
@@ -19,19 +24,26 @@ async function main() {
   const dynamoClient = getDynamoDBClient();
 
   // El esquema se asegura antes de aceptar tráfico: si DynamoDB Local aún no
-  // está listo, es mejor fallar aquí que servir errores por cada petición.
+  // está listo, es mejor fallar aquí (docker reinicia el contenedor) que servir
+  // errores por cada petición.
   await asegurarEsquemaDynamoDB(dynamoClient);
 
   const ordenRepo = new DynamoDBOrdenRepository(dynamoClient);
   const idempotenciaRepo = new DynamoDBIdempotenciaRepository(dynamoClient);
+  const sagaRepo = new DynamoDBSagaRepository(dynamoClient);
+
+  const fallos = new InyectorFallos(process.env.FAULT_INJECTION_ENABLED === "true");
+  const proveedor: IProveedorGateway = process.env.PROVEEDOR_URL
+    ? new HttpProveedorGateway(process.env.PROVEEDOR_URL, fallos)
+    : new ProveedorSimuladoGateway(fallos);
+
   const publisher = new RabbitMQSagaPublisher();
-  const orchestrator = new SagaOrchestrator(ordenRepo, publisher);
+  const orchestrator = new SagaOrchestrator(sagaRepo, ordenRepo, proveedor, publisher);
+  const reposicion = new GenerarOrdenReposicionHandler(ordenRepo, idempotenciaRepo, proveedor, publisher);
 
-  // Iniciar consumidor de eventos para la saga
-  const consumer = new RabbitMQSagaConsumer(orchestrator);
-  consumer.start().catch(err => console.error("Error iniciando consumidor de compras:", err));
+  const consumer = new RabbitMQSagaConsumer(orchestrator, reposicion);
+  void consumer.start();
 
-  // Healthcheck para docker-compose y para el gateway
   app.get("/health", (_req, res) => {
     res.json({ status: "ok", service: "compras" });
   });
@@ -56,16 +68,41 @@ async function main() {
     }
   });
 
-  // Apollo Subgraph
-  const apollo = createComprasSubgraphServer(ordenRepo, idempotenciaRepo);
+  // Inyección de fallos del proveedor para demostrar la compensación (SPIKE-03).
+  // Solo existe si el servicio arrancó con FAULT_INJECTION_ENABLED=true.
+  if (fallos.habilitado) {
+    app.get("/admin/fallos/proveedor", (_req, res) => res.json(fallos.consultar()));
+    app.put("/admin/fallos/proveedor", (req, res) => {
+      try {
+        const { fallos: n, codigo } = req.body ?? {};
+        res.json(fallos.configurar(Number(n), codigo));
+      } catch (err: any) {
+        res.status(400).json({ error: err.message });
+      }
+    });
+    console.warn("[Compras] Inyección de fallos HABILITADA en /admin/fallos/proveedor (solo para demo/pruebas)");
+  }
+
+  const apollo = createComprasSubgraphServer(ordenRepo, idempotenciaRepo, sagaRepo);
   await apollo.start();
   app.use("/api/graphql", expressMiddleware(apollo));
 
   const port = process.env.PORT || 3000;
-  app.listen(port, () => {
+  const server = app.listen(port, () => {
     console.log(`[Compras] Servidor ejecutándose en http://localhost:${port}`);
     console.log(`[Compras] Subgrafo GraphQL listo en http://localhost:${port}/api/graphql`);
   });
+
+  const apagar = async () => {
+    console.log("[Compras] Apagando…");
+    server.close();
+    await consumer.stop();
+    await publisher.close();
+    await apollo.stop();
+    process.exit(0);
+  };
+  process.on("SIGTERM", apagar);
+  process.on("SIGINT", apagar);
 }
 
 main().catch(err => {
