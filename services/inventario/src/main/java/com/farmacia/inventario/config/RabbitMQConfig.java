@@ -12,16 +12,21 @@ import org.springframework.context.annotation.Configuration;
 /**
  * Topología AMQP que Inventario declara por sí mismo.
  *
- * Se declaran aquí el exchange y únicamente las colas que este servicio
- * consume: las colas de Ventas y Compras pertenecen a esos servicios y cada
- * uno declara las suyas. Declararlo desde el código hace que el arranque no
- * dependa de que RabbitMQ haya cargado {@code definitions.json}.
+ * Se declaran el exchange de eventos, el de dead-letter y únicamente las colas
+ * que este servicio consume. Declararlo desde el código hace que el arranque no
+ * dependa de que RabbitMQ haya cargado {@code definitions.json}; ambos deben
+ * coincidir exactamente (mismos argumentos), o RabbitMQ rechaza la declaración
+ * con PRECONDITION_FAILED.
  *
- * Las declaraciones son idempotentes: si la cola ya existe con los mismos
- * atributos, RabbitMQ no hace nada.
+ * Inventario es participante de la saga, no orquestador: solo recibe comandos
+ * de Compras ({@code saga.*}) y responde con eventos ({@code stock.*}).
  */
 @Configuration
 public class RabbitMQConfig {
+
+    /** Exchange al que van los mensajes rechazados tras agotar reintentos. */
+    public static final String DEAD_LETTER_EXCHANGE = "farmacia.dlx";
+    public static final String DEAD_LETTER_QUEUE = "farmacia.dead-letter";
 
     @Value("${farmacia.rabbitmq.exchange:farmacia.events}")
     private String exchangeName;
@@ -32,38 +37,65 @@ public class RabbitMQConfig {
     @Value("${farmacia.rabbitmq.queue.compensar:inventario.compensar}")
     private String colaCompensar;
 
+    @Value("${farmacia.rabbitmq.queue.confirmar:inventario.confirmar-reserva}")
+    private String colaConfirmar;
+
     @Bean
     public TopicExchange farmaciaEventsExchange() {
         return new TopicExchange(exchangeName, true, false);
     }
 
     @Bean
+    public TopicExchange deadLetterExchange() {
+        return new TopicExchange(DEAD_LETTER_EXCHANGE, true, false);
+    }
+
+    @Bean
+    public Queue colaDeadLetter() {
+        return QueueBuilder.durable(DEAD_LETTER_QUEUE).build();
+    }
+
+    @Bean
+    public Binding bindingDeadLetter(Queue colaDeadLetter, TopicExchange deadLetterExchange) {
+        return BindingBuilder.bind(colaDeadLetter).to(deadLetterExchange).with("#");
+    }
+
+    @Bean
     public Queue colaReservarStock() {
-        return QueueBuilder.durable(colaReservar).build();
+        return colaConDeadLetter(colaReservar);
     }
 
     @Bean
     public Queue colaCompensarInventario() {
-        return QueueBuilder.durable(colaCompensar).build();
+        return colaConDeadLetter(colaCompensar);
     }
 
-    /** Ventas anuncia una venta iniciada y aquí se reserva el stock (paso 1 de la saga). */
     @Bean
-    public Binding bindingVentaIniciada(Queue colaReservarStock, TopicExchange farmaciaEventsExchange) {
-        return BindingBuilder.bind(colaReservarStock)
-                .to(farmaciaEventsExchange)
-                .with("venta.iniciada");
+    public Queue colaConfirmarReserva() {
+        return colaConDeadLetter(colaConfirmar);
     }
 
-    /**
-     * Compensaciones de la saga. El comodín cubre {@code saga.compensar.inventario}
-     * y {@code saga.compensar.venta}, tal como define
-     * {@code infra/seed/rabbitmq-definitions.json}.
-     */
+    /** Paso 1 de la saga: el orquestador ordena reservar el stock de una venta. */
+    @Bean
+    public Binding bindingReservarStock(Queue colaReservarStock, TopicExchange farmaciaEventsExchange) {
+        return BindingBuilder.bind(colaReservarStock).to(farmaciaEventsExchange).with("saga.reservar.stock");
+    }
+
+    /** Compensación: el orquestador ordena devolver el stock de una venta fallida. */
     @Bean
     public Binding bindingCompensacionSaga(Queue colaCompensarInventario, TopicExchange farmaciaEventsExchange) {
-        return BindingBuilder.bind(colaCompensarInventario)
-                .to(farmaciaEventsExchange)
-                .with("saga.compensar.*");
+        return BindingBuilder.bind(colaCompensarInventario).to(farmaciaEventsExchange).with("saga.compensar.inventario");
+    }
+
+    /** Cierre: la saga terminó bien y las reservas pasan a definitivas. */
+    @Bean
+    public Binding bindingConfirmarReserva(Queue colaConfirmarReserva, TopicExchange farmaciaEventsExchange) {
+        return BindingBuilder.bind(colaConfirmarReserva).to(farmaciaEventsExchange).with("saga.confirmar.venta");
+    }
+
+    private Queue colaConDeadLetter(String nombre) {
+        return QueueBuilder.durable(nombre)
+                .withArgument("x-dead-letter-exchange", DEAD_LETTER_EXCHANGE)
+                .build();
     }
 }

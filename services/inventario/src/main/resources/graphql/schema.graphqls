@@ -1,29 +1,42 @@
-type Query {
-  productos: [Producto!]!
-  producto(id: ID!): Producto
-  productoPorCodigo(codigoBarras: String!): Producto
-  lotesPorVencer(dias: Int!): [Lote!]!
+# Subgrafo Inventario (Spring Boot · PostgreSQL · Hexagonal)
+#
+# Fuente de verdad del subgrafo: `npm run graphql:compose` copia este archivo a
+# contracts/graphql/inventario.graphql antes de componer el supergrafo, y
+# `npm run graphql:check` falla si ambos divergen.
+extend schema
+  @link(url: "https://specs.apollo.dev/federation/v2.0",
+        import: ["@key", "@shareable"])
+
+# Producto es entidad federada: otro subgrafo puede referenciarlo por id
+# (p. ej. ItemVenta.producto o DetalleOrden.producto) y el gateway resuelve el
+# resto de campos aquí mediante _entities (ver FederationConfig).
+type Producto @key(fields: "id") {
+  id: ID!
+  codigoBarras: String!
+  nombreComercial: String!
+  principioActivo: String!
+  concentracion: String!
+  stockTotal: Int!
+  stockMinimo: Int!
+  requiereReceta: Boolean!
+  bajoStockMinimo: Boolean!
+  lotes: [Lote!]!
 }
 
-type Mutation {
-  reservarStock(
-    productoId: String!
-    ventaId: String!
-    cantidad: Int!
-  ): ReservaStock!
+type Lote {
+  id: ID!
+  numeroLote: String!
+  fechaVencimiento: String!
+  stockDisponible: Int!
+}
 
-  liberarReserva(reservaId: ID!): Boolean!
-
-  actualizarStockDelta(
-    productoId: String!
-    delta: Int!
-  ): Producto!
-
-  # Módulo ADM de Producto
-  crearProducto(input: CrearProductoInput!): Producto!
-  actualizarProducto(input: ActualizarProductoInput!): Producto!
-  eliminarProducto(id: ID!): Boolean!
-  registrarLote(input: RegistrarLoteInput!): Lote!
+type ReservaStock {
+  id: ID!
+  ventaId: String!
+  productoId: String!
+  loteId: String!
+  cantidad: Int!
+  estado: String!
 }
 
 input CrearProductoInput {
@@ -51,28 +64,27 @@ input RegistrarLoteInput {
   stockInicial: Int!
 }
 
-type Producto {
-  id: ID!
-  codigoBarras: String!
-  nombreComercial: String!
-  principioActivo: String!
-  concentracion: String!
-  stockTotal: Int!
-  stockMinimo: Int!
-  requiereReceta: Boolean!
-  lotes: [Lote!]!
+type Query {
+  productos: [Producto!]!
+  producto(id: ID!): Producto
+  productoPorCodigo(codigoBarras: String!): Producto
+  productosBajoStockMinimo: [Producto!]!
+  lotesPorVencer(dias: Int!): [Lote!]!
+  reservasPorVenta(ventaId: ID!): [ReservaStock!]!
 }
 
-type Lote {
-  id: ID!
-  numeroLote: String!
-  fechaVencimiento: String!
-  stockDisponible: Int!
-}
+type Mutation {
+  # Diagnóstico: reserva directa de una línea, fuera de la saga.
+  reservarStock(productoId: String!, ventaId: String!, cantidad: Int!): ReservaStock!
+  # Libera una reserva concreta por su id.
+  liberarReserva(reservaId: ID!): Boolean!
+  # Libera todas las reservas pendientes de una venta (compensación manual).
+  liberarReservasDeVenta(ventaId: ID!): Int!
+  actualizarStockDelta(productoId: String!, delta: Int!): Producto!
 
-type ReservaStock {
-  id: ID!
-  ventaId: String!
-  cantidad: Int!
-  estado: String!
+  # Módulo ADM de Producto
+  crearProducto(input: CrearProductoInput!): Producto!
+  actualizarProducto(input: ActualizarProductoInput!): Producto!
+  eliminarProducto(id: ID!): Boolean!
+  registrarLote(input: RegistrarLoteInput!): Lote!
 }

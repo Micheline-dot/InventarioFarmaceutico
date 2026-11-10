@@ -28,6 +28,18 @@ spring:
     port: ${SPRING_RABBITMQ_PORT:5672}
     username: ${SPRING_RABBITMQ_USERNAME:guest}
     password: ${SPRING_RABBITMQ_PASSWORD:guest}
+    listener:
+      simple:
+        # Un fallo técnico (PostgreSQL caído) se reintenta con backoff; agotados
+        # los intentos, el mensaje se rechaza sin reencolar y RabbitMQ lo envía a
+        # farmacia.dead-letter en lugar de perderlo o reintentarlo en bucle.
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 4
+          initial-interval: 1000ms
+          multiplier: 2.0
+          max-interval: 10000ms
 
 farmacia:
   rabbitmq:
@@ -35,3 +47,4 @@ farmacia:
     queue:
       reservar: inventario.reservar-stock
       compensar: inventario.compensar
+      confirmar: inventario.confirmar-reserva

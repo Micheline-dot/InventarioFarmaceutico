@@ -2,12 +2,11 @@ package com.farmacia.inventario.infrastructure.adapter.out.persistence;
 
 import com.farmacia.inventario.domain.model.Lote;
 import com.farmacia.inventario.domain.port.out.LoteRepositoryPort;
-import com.farmacia.inventario.infrastructure.adapter.out.persistence.entity.LoteEntity;
 import com.farmacia.inventario.infrastructure.adapter.out.persistence.jpa.SpringDataLoteRepository;
 import com.farmacia.inventario.infrastructure.adapter.out.persistence.mapper.InventarioPersistenceMapper;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -21,11 +20,14 @@ public class LoteRepositoryAdapter implements LoteRepositoryPort {
 
     private final SpringDataLoteRepository loteRepository;
     private final InventarioPersistenceMapper mapper;
+    private final Clock clock;
 
     public LoteRepositoryAdapter(SpringDataLoteRepository loteRepository,
-                                 InventarioPersistenceMapper mapper) {
+                                 InventarioPersistenceMapper mapper,
+                                 Clock clock) {
         this.loteRepository = loteRepository;
         this.mapper = mapper;
+        this.clock = clock;
     }
 
     @Override
@@ -37,21 +39,22 @@ public class LoteRepositoryAdapter implements LoteRepositoryPort {
 
     @Override
     public List<Lote> findLotesExpiringWithin(int dias) {
-        LocalDate hoy = LocalDate.now();
+        LocalDate hoy = LocalDate.now(clock);
         return loteRepository.findVigentesQueVencenAntesDe(hoy, hoy.plusDays(dias)).stream()
                 .map(mapper::toDomain)
                 .toList();
     }
 
     @Override
-    public Optional<Lote> findFirstAvailableLote(UUID productoId, int cantidad) {
-        List<LoteEntity> candidatos = loteRepository.findDisponiblesFefoForUpdate(
-                productoId,
-                LocalDate.now(),
-                cantidad,
-                PageRequest.of(0, 1)
-        );
-        return candidatos.stream().findFirst().map(mapper::toDomain);
+    public List<Lote> findDisponiblesFefoForUpdate(UUID productoId) {
+        return loteRepository.findDisponiblesFefoForUpdate(productoId, LocalDate.now(clock)).stream()
+                .map(mapper::toDomain)
+                .toList();
+    }
+
+    @Override
+    public Optional<Lote> findById(UUID id) {
+        return loteRepository.findById(id).map(mapper::toDomain);
     }
 
     @Override

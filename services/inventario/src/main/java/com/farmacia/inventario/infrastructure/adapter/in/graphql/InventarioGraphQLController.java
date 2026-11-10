@@ -5,12 +5,14 @@ import com.farmacia.inventario.domain.model.Producto;
 import com.farmacia.inventario.domain.model.ReservaStock;
 import com.farmacia.inventario.domain.port.in.ActualizarStockDeltaUseCase;
 import com.farmacia.inventario.domain.port.in.AdministrarProductoUseCase;
+import com.farmacia.inventario.domain.port.in.ConsultarReservasUseCase;
 import com.farmacia.inventario.domain.port.in.ConsultarStockUseCase;
 import com.farmacia.inventario.domain.port.in.LiberarReservaUseCase;
 import com.farmacia.inventario.domain.port.in.ReservarStockUseCase;
 import org.springframework.graphql.data.method.annotation.Argument;
 import org.springframework.graphql.data.method.annotation.MutationMapping;
 import org.springframework.graphql.data.method.annotation.QueryMapping;
+import org.springframework.graphql.data.method.annotation.SchemaMapping;
 import org.springframework.stereotype.Controller;
 
 import java.time.LocalDate;
@@ -26,18 +28,21 @@ public class InventarioGraphQLController {
     private final LiberarReservaUseCase liberarReservaUseCase;
     private final ActualizarStockDeltaUseCase actualizarStockDeltaUseCase;
     private final AdministrarProductoUseCase administrarProductoUseCase;
+    private final ConsultarReservasUseCase consultarReservasUseCase;
 
     public InventarioGraphQLController(
             ConsultarStockUseCase consultarStockUseCase,
             ReservarStockUseCase reservarStockUseCase,
             LiberarReservaUseCase liberarReservaUseCase,
             ActualizarStockDeltaUseCase actualizarStockDeltaUseCase,
-            AdministrarProductoUseCase administrarProductoUseCase) {
+            AdministrarProductoUseCase administrarProductoUseCase,
+            ConsultarReservasUseCase consultarReservasUseCase) {
         this.consultarStockUseCase = consultarStockUseCase;
         this.reservarStockUseCase = reservarStockUseCase;
         this.liberarReservaUseCase = liberarReservaUseCase;
         this.actualizarStockDeltaUseCase = actualizarStockDeltaUseCase;
         this.administrarProductoUseCase = administrarProductoUseCase;
+        this.consultarReservasUseCase = consultarReservasUseCase;
     }
 
     @QueryMapping
@@ -72,10 +77,36 @@ public class InventarioGraphQLController {
         );
     }
 
+    /**
+     * Libera una reserva concreta. Antes pasaba el reservaId a
+     * liberarReservaPorVenta, que lo interpretaba como un ventaId: no
+     * encontraba nada y devolvía true igualmente.
+     */
     @MutationMapping
     public boolean liberarReserva(@Argument String reservaId) {
-        liberarReservaUseCase.liberarReservaPorVenta(UUID.fromString(reservaId), "Liberación manual GraphQL");
-        return true;
+        return liberarReservaUseCase.liberarReserva(UUID.fromString(reservaId), "Liberación manual GraphQL");
+    }
+
+    @MutationMapping
+    public int liberarReservasDeVenta(@Argument String ventaId) {
+        return liberarReservaUseCase.liberarReservaPorVenta(UUID.fromString(ventaId), "Liberación manual GraphQL");
+    }
+
+    @QueryMapping
+    public List<ReservaStock> reservasPorVenta(@Argument String ventaId) {
+        return consultarReservasUseCase.reservasDeVenta(UUID.fromString(ventaId));
+    }
+
+    @QueryMapping
+    public List<Producto> productosBajoStockMinimo() {
+        return consultarStockUseCase.listarTodos().stream()
+                .filter(Producto::estaBajoStockMinimo)
+                .toList();
+    }
+
+    @SchemaMapping(typeName = "Producto", field = "bajoStockMinimo")
+    public boolean bajoStockMinimo(Producto producto) {
+        return producto.estaBajoStockMinimo();
     }
 
     @MutationMapping

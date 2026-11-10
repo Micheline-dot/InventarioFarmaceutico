@@ -3,6 +3,18 @@ package com.farmacia.inventario.domain.model;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
+/**
+ * Reserva de unidades de un lote para una venta en curso.
+ *
+ * Ciclo de vida dentro de la saga:
+ * <pre>
+ *   PENDIENTE ──confirmar()──▶ CONFIRMADA   (la saga terminó bien)
+ *       │
+ *       └──liberar()─────────▶ LIBERADA     (compensación: el stock vuelve al lote)
+ * </pre>
+ * Ambas transiciones son idempotentes, porque RabbitMQ entrega "al menos una
+ * vez" y el mismo comando puede llegar dos veces (ADR-003).
+ */
 public class ReservaStock {
     private final UUID id;
     private final UUID ventaId;
@@ -13,6 +25,9 @@ public class ReservaStock {
     private final LocalDateTime fechaCreacion;
 
     public ReservaStock(UUID id, UUID ventaId, UUID productoId, UUID loteId, int cantidad, EstadoReserva estado, LocalDateTime fechaCreacion) {
+        if (cantidad <= 0) {
+            throw new IllegalArgumentException("La cantidad reservada debe ser mayor a cero");
+        }
         this.id = id != null ? id : UUID.randomUUID();
         this.ventaId = ventaId;
         this.productoId = productoId;
@@ -22,18 +37,37 @@ public class ReservaStock {
         this.fechaCreacion = fechaCreacion != null ? fechaCreacion : LocalDateTime.now();
     }
 
-    public void confirmar() {
-        if (this.estado != EstadoReserva.PENDIENTE) {
-            throw new IllegalStateException("Solo reservas pendientes pueden confirmarse");
+    /** @return {@code true} si hubo transición; {@code false} si ya estaba confirmada. */
+    public boolean confirmar() {
+        if (this.estado == EstadoReserva.CONFIRMADA) {
+            return false;
+        }
+        if (this.estado == EstadoReserva.LIBERADA) {
+            throw new IllegalStateException("No se puede confirmar la reserva " + id + ": ya fue liberada por compensación");
         }
         this.estado = EstadoReserva.CONFIRMADA;
+        return true;
     }
 
-    public void liberarPorCompensacion() {
+    /**
+     * Libera la reserva por compensación.
+     *
+     * @return {@code true} si hubo transición y el llamador debe devolver el
+     *         stock al lote; {@code false} si ya estaba liberada (reentrega).
+     */
+    public boolean liberar() {
         if (this.estado == EstadoReserva.LIBERADA) {
-            return;
+            return false;
+        }
+        if (this.estado == EstadoReserva.CONFIRMADA) {
+            throw new IllegalStateException("No se puede liberar la reserva " + id + ": la venta ya fue confirmada");
         }
         this.estado = EstadoReserva.LIBERADA;
+        return true;
+    }
+
+    public boolean estaPendiente() {
+        return this.estado == EstadoReserva.PENDIENTE;
     }
 
     public UUID getId() { return id; }

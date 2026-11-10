@@ -58,9 +58,22 @@ INSERT INTO productos (id, codigo_barras, nombre_comercial, principio_activo, co
 ('e4eebc99-9c0b-4ef8-bb6d-6bb9bd380a55', '7800012345682', 'Omeprazol 20mg', 'Omeprazol', '20 mg', 8, 12, FALSE); -- Stock bajo el mínimo intencional para alertas
 
 -- Lotes asociados
+--
+-- Las fechas son relativas a CURRENT_DATE para que la demostración no caduque:
+-- con fechas absolutas, el lote "próximo a vencer" deja de estarlo en una
+-- semana y las alertas de n8n y la política FEFO dejan de poder mostrarse.
+--
+-- Escenarios que cubre el seed:
+--   Amoxicilina: dos lotes, el primero vence en 5 días → FEFO lo despacha primero
+--                y aparece en lotesPorVencer(dias: 30).
+--   Omeprazol:   su único lote ya venció → 8 unidades en stock_total pero 0
+--                vendibles; además está bajo el mínimo (8 <= 12).
+--   Losartán:    antes declaraba stock_total = 25 sin ningún lote que lo
+--                respaldara; ahora tiene su lote.
 INSERT INTO lotes (id, producto_id, numero_lote, fecha_vencimiento, stock_disponible) VALUES
-('f5eebc99-9c0b-4ef8-bb6d-6bb9bd380a66', 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'LT-AMX-2026-01', '2027-06-30', 20),
-('a6eebc99-9c0b-4ef8-bb6d-6bb9bd380a77', 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'LT-AMX-2025-09', '2026-11-15', 15), -- Próximo a vencer
-('b7eebc99-9c0b-4ef8-bb6d-6bb9bd380a88', 'b1eebc99-9c0b-4ef8-bb6d-6bb9bd380a22', 'LT-IBU-2026-03', '2027-12-31', 50),
-('c8eebc99-9c0b-4ef8-bb6d-6bb9bd380a99', 'c2eebc99-9c0b-4ef8-bb6d-6bb9bd380a33', 'LT-PAR-2026-05', '2028-01-20', 80),
-('d9eebc99-9c0b-4ef8-bb6d-6bb9bd380b11', 'e4eebc99-9c0b-4ef8-bb6d-6bb9bd380a55', 'LT-OME-2026-02', '2026-11-01', 8); -- Alerta de vencimiento y bajo stock
+('f5eebc99-9c0b-4ef8-bb6d-6bb9bd380a66', 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'LT-AMX-2026-01', CURRENT_DATE + INTERVAL '220 days', 20),
+('a6eebc99-9c0b-4ef8-bb6d-6bb9bd380a77', 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'LT-AMX-2025-09', CURRENT_DATE + INTERVAL '5 days', 15),   -- Próximo a vencer
+('b7eebc99-9c0b-4ef8-bb6d-6bb9bd380a88', 'b1eebc99-9c0b-4ef8-bb6d-6bb9bd380a22', 'LT-IBU-2026-03', CURRENT_DATE + INTERVAL '400 days', 50),
+('c8eebc99-9c0b-4ef8-bb6d-6bb9bd380a99', 'c2eebc99-9c0b-4ef8-bb6d-6bb9bd380a33', 'LT-PAR-2026-05', CURRENT_DATE + INTERVAL '430 days', 80),
+('e1eebc99-9c0b-4ef8-bb6d-6bb9bd380b22', 'd3eebc99-9c0b-4ef8-bb6d-6bb9bd380a44', 'LT-LOS-2026-04', CURRENT_DATE + INTERVAL '300 days', 25),
+('d9eebc99-9c0b-4ef8-bb6d-6bb9bd380b11', 'e4eebc99-9c0b-4ef8-bb6d-6bb9bd380a55', 'LT-OME-2026-02', CURRENT_DATE - INTERVAL '9 days', 8);   -- Vencido y bajo stock

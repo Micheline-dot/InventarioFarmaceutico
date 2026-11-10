@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Component;
 
 import java.time.OffsetDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -39,7 +40,18 @@ public class OutboxEventPublisher implements EventPublisherPort {
 
     @Override
     public void publish(String routingKey, Map<String, Object> payload) {
-        Map<String, Object> cuerpo = payload != null ? payload : Map.of();
+        UUID eventId = UUID.randomUUID();
+        OffsetDateTime ahora = OffsetDateTime.now();
+
+        // Todo evento lleva eventId y timestamp, como exigen los contratos de
+        // contracts/events/: el eventId es la clave con la que los consumidores
+        // deduplican reentregas (ADR-003) y coincide con el messageId AMQP.
+        Map<String, Object> cuerpo = new LinkedHashMap<>();
+        cuerpo.put("eventId", eventId.toString());
+        cuerpo.put("timestamp", ahora.toString());
+        if (payload != null) {
+            cuerpo.putAll(payload);
+        }
 
         String payloadJson;
         try {
@@ -52,12 +64,12 @@ public class OutboxEventPublisher implements EventPublisherPort {
         }
 
         OutboxEventEntity evento = new OutboxEventEntity(
-                UUID.randomUUID(),
+                eventId,
                 extraerTipoAgregado(routingKey),
                 extraerIdAgregado(cuerpo),
                 routingKey,
                 payloadJson,
-                OffsetDateTime.now()
+                ahora
         );
 
         outboxRepository.save(evento);

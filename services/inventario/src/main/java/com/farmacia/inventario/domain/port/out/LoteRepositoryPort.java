@@ -11,6 +11,8 @@ import java.util.UUID;
  */
 public interface LoteRepositoryPort {
 
+    Optional<Lote> findById(UUID id);
+
     List<Lote> findByProductoId(UUID productoId);
 
     /**
@@ -20,11 +22,11 @@ public interface LoteRepositoryPort {
     List<Lote> findLotesExpiringWithin(int dias);
 
     /**
-     * Primer lote no vencido con stock suficiente, bajo política FEFO
-     * (First Expired, First Out): se despacha siempre el lote que caduca antes.
-     * Toma bloqueo pesimista sobre la fila elegida para serializar reservas concurrentes.
+     * Lotes vigentes con stock del producto, ordenados FEFO y con bloqueo
+     * pesimista ({@code SELECT ... FOR UPDATE}) para serializar reservas
+     * concurrentes sobre las mismas filas.
      */
-    Optional<Lote> findFirstAvailableLote(UUID productoId, int cantidad);
+    List<Lote> findDisponiblesFefoForUpdate(UUID productoId);
 
     Lote save(Lote lote);
 }

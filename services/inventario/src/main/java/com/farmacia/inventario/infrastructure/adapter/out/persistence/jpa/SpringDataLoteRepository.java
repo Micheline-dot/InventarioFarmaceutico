@@ -2,7 +2,6 @@ package com.farmacia.inventario.infrastructure.adapter.out.persistence.jpa;
 
 import com.farmacia.inventario.infrastructure.adapter.out.persistence.entity.LoteEntity;
 import jakarta.persistence.LockModeType;
-import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -35,22 +34,22 @@ public interface SpringDataLoteRepository extends JpaRepository<LoteEntity, UUID
                                                   @Param("limite") LocalDate limite);
 
     /**
-     * Candidatos a despacho bajo política FEFO, con bloqueo pesimista.
+     * Lotes vigentes con stock del producto bajo política FEFO, con bloqueo pesimista.
      *
      * Se ordena por fecha de vencimiento ascendente para consumir primero el
      * lote que caduca antes: en farmacia es obligatorio, porque lo contrario
-     * genera merma por caducidad en el almacén.
+     * genera merma por caducidad en el almacén. Se devuelven todos los lotes
+     * con stock (no solo uno que alcance por sí solo) para que el dominio
+     * pueda repartir una venta entre varios lotes.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             SELECT l FROM LoteEntity l
             WHERE l.productoId = :productoId
               AND l.fechaVencimiento >= :hoy
-              AND l.stockDisponible >= :cantidad
+              AND l.stockDisponible > 0
             ORDER BY l.fechaVencimiento ASC
             """)
     List<LoteEntity> findDisponiblesFefoForUpdate(@Param("productoId") UUID productoId,
-                                                  @Param("hoy") LocalDate hoy,
-                                                  @Param("cantidad") int cantidad,
-                                                  Pageable pageable);
+                                                  @Param("hoy") LocalDate hoy);
 }

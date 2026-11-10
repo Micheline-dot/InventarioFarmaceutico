@@ -1,101 +1,132 @@
 package com.farmacia.inventario.infrastructure.adapter.in.amqp;
 
-import com.farmacia.inventario.domain.port.in.ActualizarStockDeltaUseCase;
+import com.farmacia.inventario.application.service.ParticipanteSagaVenta;
+import com.farmacia.inventario.domain.model.LineaReserva;
+import com.farmacia.inventario.domain.port.in.ConfirmarReservaUseCase;
 import com.farmacia.inventario.domain.port.in.LiberarReservaUseCase;
-import com.farmacia.inventario.domain.port.in.ReservarStockUseCase;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Component;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 /**
- * Adaptador de entrada AMQP: traduce eventos del broker a invocaciones de casos de uso.
+ * Adaptador de entrada AMQP: traduce los comandos del orquestador de la saga
+ * (Compras) a invocaciones de casos de uso.
  *
- * Los listeners reciben {@link Message} en bruto en lugar de {@code String}
- * porque los publicadores del sistema son heterogéneos: Ventas (PHP) y el
- * relay de Inventario envían {@code content_type: application/json}, que el
- * convertidor por defecto de Spring AMQP entrega como {@code byte[]} y no como
- * {@code String}. Leer el cuerpo aquí hace al consumidor indiferente al
- * content type de quien publica.
+ * <h2>Política de errores</h2>
+ * <ul>
+ *   <li><b>Mensaje mal formado</b> (JSON inválido, falta ventaId): se rechaza
+ *       sin reencolar y va a la dead-letter queue. Reintentarlo no lo arreglaría.</li>
+ *   <li><b>Fallo técnico</b> (PostgreSQL caído, timeout): la excepción se
+ *       propaga, Spring reintenta con backoff (application.yml) y, agotados los
+ *       intentos, el mensaje termina en la dead-letter queue en lugar de perderse.</li>
+ *   <li><b>Rechazo de negocio</b> (stock insuficiente): no es un error; lo
+ *       resuelve {@link ParticipanteSagaVenta} publicando {@code stock.reserva_fallida}.</li>
+ * </ul>
+ * La versión anterior capturaba toda excepción y la registraba en el log: el
+ * mensaje se confirmaba igualmente y una caída momentánea de la base de datos
+ * hacía desaparecer la venta de la saga.
+ *
+ * Los listeners reciben {@link Message} en bruto porque los publicadores son
+ * heterogéneos (PHP, Node, Java) y el convertidor por defecto entrega
+ * {@code application/json} como {@code byte[]}.
  */
 @Component
 public class InventarioRabbitMQConsumer {
 
     private static final Logger log = LoggerFactory.getLogger(InventarioRabbitMQConsumer.class);
 
-    private final ReservarStockUseCase reservarUseCase;
+    private final ParticipanteSagaVenta participanteSaga;
     private final LiberarReservaUseCase liberarUseCase;
-    private final ActualizarStockDeltaUseCase deltaUseCase;
+    private final ConfirmarReservaUseCase confirmarUseCase;
     private final ObjectMapper objectMapper;
 
     public InventarioRabbitMQConsumer(
-            ReservarStockUseCase reservarUseCase,
+            ParticipanteSagaVenta participanteSaga,
             LiberarReservaUseCase liberarUseCase,
-            ActualizarStockDeltaUseCase deltaUseCase,
+            ConfirmarReservaUseCase confirmarUseCase,
             ObjectMapper objectMapper) {
-        this.reservarUseCase = reservarUseCase;
+        this.participanteSaga = participanteSaga;
         this.liberarUseCase = liberarUseCase;
-        this.deltaUseCase = deltaUseCase;
+        this.confirmarUseCase = confirmarUseCase;
         this.objectMapper = objectMapper;
     }
 
+    /** Comando {@code saga.reservar.stock}: paso 1 de la saga de venta. */
     @RabbitListener(queues = "${farmacia.rabbitmq.queue.reservar:inventario.reservar-stock}")
-    public void handleVentaIniciada(Message message) {
-        String payload = cuerpo(message);
-        try {
-            JsonNode root = objectMapper.readTree(payload);
-            String ventaId = root.path("ventaId").asText(null);
-            if (ventaId == null) {
-                log.warn("Evento venta.iniciada sin ventaId, se descarta: {}", payload);
-                return;
-            }
+    public void handleReservarStock(Message message) {
+        JsonNode root = leer(message);
+        UUID ventaId = ventaId(root, message);
 
-            JsonNode items = root.get("items");
-            if (items != null && items.isArray()) {
-                for (JsonNode item : items) {
-                    UUID productoId = UUID.fromString(item.get("productoId").asText());
-                    int cantidad = item.get("cantidad").asInt();
-                    reservarUseCase.reservar(productoId, UUID.fromString(ventaId), cantidad);
-                }
-            }
-            log.info("Reserva de stock procesada para la venta {}", ventaId);
-        } catch (Exception e) {
-            log.error("Error procesando reserva de stock. Payload: {}", payload, e);
+        JsonNode items = root.path("items");
+        if (!items.isArray() || items.isEmpty()) {
+            throw new AmqpRejectAndDontRequeueException("Comando de reserva sin items para la venta " + ventaId);
         }
+
+        List<LineaReserva> lineas = new ArrayList<>();
+        try {
+            for (JsonNode item : items) {
+                lineas.add(new LineaReserva(
+                        UUID.fromString(item.path("productoId").asText()),
+                        item.path("cantidad").asInt()));
+            }
+        } catch (IllegalArgumentException e) {
+            throw new AmqpRejectAndDontRequeueException("Item inválido en la venta " + ventaId + ": " + e.getMessage(), e);
+        }
+
+        participanteSaga.procesarSolicitudReserva(ventaId, lineas);
     }
 
+    /** Comando {@code saga.compensar.inventario}: devolver el stock reservado. */
     @RabbitListener(queues = "${farmacia.rabbitmq.queue.compensar:inventario.compensar}")
     public void handleCompensacion(Message message) {
-        String payload = cuerpo(message);
+        JsonNode root = leer(message);
+        UUID ventaId = ventaId(root, message);
+        String motivo = root.path("motivo").asText("Compensación automática de saga");
+
+        int liberadas = liberarUseCase.liberarReservaPorVenta(ventaId, motivo);
+        log.info("Compensación de la venta {} ({}): {} reservas liberadas", ventaId, motivo, liberadas);
+    }
+
+    /** Evento {@code saga.confirmar.venta}: la saga terminó bien, las reservas pasan a definitivas. */
+    @RabbitListener(queues = "${farmacia.rabbitmq.queue.confirmar:inventario.confirmar-reserva}")
+    public void handleConfirmacion(Message message) {
+        JsonNode root = leer(message);
+        UUID ventaId = ventaId(root, message);
+
+        int confirmadas = confirmarUseCase.confirmarReservasDeVenta(ventaId);
+        log.info("Venta {} confirmada: {} reservas pasan a CONFIRMADA", ventaId, confirmadas);
+    }
+
+    private JsonNode leer(Message message) {
+        String cuerpo = new String(message.getBody(), StandardCharsets.UTF_8);
         try {
-            JsonNode root = objectMapper.readTree(payload);
-            String ventaId = root.path("ventaId").asText(null);
-            String motivo = root.path("motivo").asText("Compensación automática de saga");
-
-            if (ventaId == null) {
-                // Ocurre con saga.compensar.inventario emitido por Compras, que
-                // identifica la orden (ordenId/productoId) y no la venta. Sin
-                // ventaId no hay reservas que liberar: se registra y se descarta
-                // en lugar de fallar en silencio.
-                log.warn("Compensación sin ventaId (motivo: {}), no hay reservas que liberar. Payload: {}",
-                        motivo, payload);
-                return;
-            }
-
-            liberarUseCase.liberarReservaPorVenta(UUID.fromString(ventaId), motivo);
-            log.info("Compensación aplicada: reservas de la venta {} liberadas por '{}'", ventaId, motivo);
-        } catch (Exception e) {
-            log.error("Error procesando compensación de inventario. Payload: {}", payload, e);
+            return objectMapper.readTree(cuerpo);
+        } catch (IOException e) {
+            throw new AmqpRejectAndDontRequeueException("Mensaje con JSON inválido: " + cuerpo, e);
         }
     }
 
-    private String cuerpo(Message message) {
-        return new String(message.getBody(), StandardCharsets.UTF_8);
+    private UUID ventaId(JsonNode root, Message message) {
+        String valor = root.path("ventaId").asText(null);
+        if (valor == null || valor.isBlank()) {
+            throw new AmqpRejectAndDontRequeueException(
+                    "Mensaje sin ventaId en " + message.getMessageProperties().getReceivedRoutingKey());
+        }
+        try {
+            return UUID.fromString(valor);
+        } catch (IllegalArgumentException e) {
+            throw new AmqpRejectAndDontRequeueException("ventaId no es un UUID: " + valor, e);
+        }
     }
 }
