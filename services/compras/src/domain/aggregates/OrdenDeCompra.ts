@@ -8,83 +8,117 @@ export interface IDetalleOrden {
   costoUnitario: PrecioUnitario;
 }
 
-export class OrdenDeCompra {
-  private readonly ordenId: string;
-  private readonly proveedorId: string;
-  private readonly proveedorNombre: string;
-  private estado: EstadoOrden;
-  private detalles: IDetalleOrden[];
-  private readonly fechaEmision: Date;
-  private motivoCancelacion?: string;
+export interface DatosOrden {
+  ordenId: string;
+  proveedorId: string;
+  proveedorNombre: string;
+  estado: EstadoOrden;
+  detalles: IDetalleOrden[];
+  fechaEmision: Date;
+  /** Venta cuya saga generó el borrador (ausente en órdenes manuales o de CU-02). */
+  ventaOrigenId?: string;
+  motivoAnulacion?: string;
+  confirmacionProveedor?: string;
+  /** Último intento de aprobación fallido; la orden sigue en BORRADOR. */
+  ultimoError?: string;
+}
 
-  constructor(
-    ordenId: string,
-    proveedorId: string,
-    proveedorNombre: string,
-    estado: EstadoOrden = EstadoOrden.SOLICITADA,
-    detalles: IDetalleOrden[] = [],
-    fechaEmision: Date = new Date(),
-    motivoCancelacion?: string
-  ) {
-    this.ordenId = ordenId;
-    this.proveedorId = proveedorId;
-    this.proveedorNombre = proveedorNombre;
-    this.estado = estado;
-    this.detalles = [...detalles];
-    this.fechaEmision = fechaEmision;
-    this.motivoCancelacion = motivoCancelacion;
+/**
+ * Agregado Orden de Compra. Las transiciones devuelven `false` cuando ya se
+ * habían aplicado (reentregas de RabbitMQ, doble clic en "Aprobar") y lanzan
+ * error cuando son inválidas.
+ */
+export class OrdenDeCompra {
+  private constructor(private readonly d: DatosOrden) {}
+
+  public static crearBorrador(datos: {
+    ordenId: string;
+    proveedorId: string;
+    proveedorNombre: string;
+    ventaOrigenId?: string;
+    fechaEmision?: Date;
+  }): OrdenDeCompra {
+    if (!datos.ordenId) throw new Error("La orden necesita un id");
+    if (!datos.proveedorId) throw new Error("La orden necesita un proveedor");
+    return new OrdenDeCompra({
+      ordenId: datos.ordenId,
+      proveedorId: datos.proveedorId,
+      proveedorNombre: datos.proveedorNombre,
+      estado: EstadoOrden.BORRADOR,
+      detalles: [],
+      fechaEmision: datos.fechaEmision ?? new Date(),
+      ventaOrigenId: datos.ventaOrigenId
+    });
+  }
+
+  public static rehidratar(datos: DatosOrden): OrdenDeCompra {
+    return new OrdenDeCompra({ ...datos, detalles: [...datos.detalles] });
   }
 
   public agregarDetalle(productoId: string, cantidad: Cantidad, costoUnitario: PrecioUnitario): void {
-    if (this.estado !== EstadoOrden.SOLICITADA) {
-      throw new Error("No se pueden agregar detalles a una orden que no esté en estado SOLICITADA");
-    }
-    this.detalles.push({ productoId, cantidad, costoUnitario });
+    this.exigir(EstadoOrden.BORRADOR, "agregar detalles a");
+    this.d.detalles.push({ productoId, cantidad, costoUnitario });
   }
 
-  public aprobar(): void {
-    if (this.estado !== EstadoOrden.SOLICITADA) {
-      throw new Error(`Solo órdenes en estado SOLICITADA pueden ser aprobadas, actual: ${this.estado}`);
-    }
-    this.estado = EstadoOrden.APROBADA;
+  /** El proveedor aceptó la orden. Solo un borrador se aprueba. */
+  public aprobar(confirmacionProveedor: string): boolean {
+    if (this.d.estado === EstadoOrden.APROBADA) return false;
+    this.exigir(EstadoOrden.BORRADOR, "aprobar");
+    if (this.d.detalles.length === 0) throw new Error(`La orden ${this.d.ordenId} no tiene detalles`);
+    this.d.estado = EstadoOrden.APROBADA;
+    this.d.confirmacionProveedor = confirmacionProveedor;
+    this.d.ultimoError = undefined;
+    return true;
   }
 
-  public cancelarPorCompensacion(motivo: string): void {
-    if (this.estado === EstadoOrden.ENTREGADA) {
-      throw new Error("No se puede compensar una orden que ya fue entregada físicamente");
-    }
-    this.estado = EstadoOrden.CANCELADA;
-    this.motivoCancelacion = motivo;
+  /** El proveedor falló: la orden sigue en BORRADOR y puede reintentarse. */
+  public registrarIntentoFallido(motivo: string): void {
+    this.exigir(EstadoOrden.BORRADOR, "registrar un intento fallido en");
+    this.d.ultimoError = motivo;
+  }
+
+  /** Compensación de la saga: un borrador se anula. Una orden aprobada ya no. */
+  public anular(motivo: string): boolean {
+    if (this.d.estado === EstadoOrden.ANULADA) return false;
+    this.exigir(EstadoOrden.BORRADOR, "anular");
+    this.d.estado = EstadoOrden.ANULADA;
+    this.d.motivoAnulacion = motivo;
+    return true;
   }
 
   public marcarEntregada(): void {
-    if (this.estado !== EstadoOrden.APROBADA) {
-      throw new Error("Solo órdenes aprobadas pueden marcarse como entregadas");
-    }
-    this.estado = EstadoOrden.ENTREGADA;
+    this.exigir(EstadoOrden.APROBADA, "marcar como entregada");
+    this.d.estado = EstadoOrden.ENTREGADA;
   }
 
   public calcularMontoTotal(): number {
-    const total = this.detalles.reduce((acc, d) => {
-      return acc + (d.cantidad.getValor() * d.costoUnitario.getMonto());
-    }, 0);
+    const total = this.d.detalles.reduce((acc, x) => acc + x.cantidad.getValor() * x.costoUnitario.getMonto(), 0);
     return Math.round(total * 100) / 100;
   }
 
-  public getOrdenId(): string { return this.ordenId; }
-  public getProveedorId(): string { return this.proveedorId; }
-  public getProveedorNombre(): string { return this.proveedorNombre; }
-  public getEstado(): EstadoOrden { return this.estado; }
+  private exigir(esperado: EstadoOrden, accion: string): void {
+    if (this.d.estado !== esperado) {
+      throw new Error(`No se puede ${accion} la orden ${this.d.ordenId}: está ${this.d.estado} (se requiere ${esperado})`);
+    }
+  }
+
+  public getOrdenId(): string { return this.d.ordenId; }
+  public getProveedorId(): string { return this.d.proveedorId; }
+  public getProveedorNombre(): string { return this.d.proveedorNombre; }
+  public getEstado(): EstadoOrden { return this.d.estado; }
+  public getFechaEmision(): Date { return this.d.fechaEmision; }
+  public getVentaOrigenId(): string | undefined { return this.d.ventaOrigenId; }
+  public getMotivoAnulacion(): string | undefined { return this.d.motivoAnulacion; }
+  public getConfirmacionProveedor(): string | undefined { return this.d.confirmacionProveedor; }
+  public getUltimoError(): string | undefined { return this.d.ultimoError; }
   public getDetalles(): ReadonlyArray<IDetalleOrdenSafe> {
-    return this.detalles.map(d => ({
-      productoId: d.productoId,
-      cantidad: d.cantidad.getValor(),
-      costoUnitario: d.costoUnitario.getMonto(),
-      subtotal: Math.round(d.cantidad.getValor() * d.costoUnitario.getMonto() * 100) / 100
+    return this.d.detalles.map(x => ({
+      productoId: x.productoId,
+      cantidad: x.cantidad.getValor(),
+      costoUnitario: x.costoUnitario.getMonto(),
+      subtotal: Math.round(x.cantidad.getValor() * x.costoUnitario.getMonto() * 100) / 100
     }));
   }
-  public getFechaEmision(): Date { return this.fechaEmision; }
-  public getMotivoCancelacion(): string | undefined { return this.motivoCancelacion; }
 }
 
 export interface IDetalleOrdenSafe {

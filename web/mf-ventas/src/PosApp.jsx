@@ -2,6 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { colaDisponible, encolarVentaOffline, obtenerVentasPendientes, eliminarVentaSincronizada, registrarIntentoFallido } from "./offlineQueue";
 import { gql, ErrorDeRed, CATALOGO, REGISTRAR_VENTA, ESTADO_SAGA, PRECIOS_REFERENCIA } from "./api";
+import { crearCircuitoSincronizacion } from "./circuitoSincronizacion.mjs";
+
+const INTERVALO_SINCRONIZACION_MS = 3000;
 
 const FINALES = ["CONFIRMADA", "COMPENSADA", "RECHAZADA"];
 const COLOR_ESTADO = { SINCRONIZANDO: "#1565c0", CONFIRMADA: "#2e7d32", COMPENSADA: "#ef6c00", RECHAZADA: "#c62828" };
@@ -26,6 +29,8 @@ export default function PosApp() {
   const [mensaje, setMensaje] = useState(null);
   const [online, setOnline] = useState(navigator.onLine);
   const sincronizando = useRef(false);
+  const circuito = useRef(crearCircuitoSincronizacion());
+  const [estadoCircuito, setEstadoCircuito] = useState(circuito.current.instantanea());
 
   const cargarCatalogo = useCallback(async () => {
     try {
@@ -41,10 +46,19 @@ export default function PosApp() {
     try { setPendientes(await obtenerVentasPendientes()); } catch { /* IndexedDB no disponible */ }
   }, []);
 
-  /** Envía las ventas de la cola. Una venta solo sale de la cola cuando el servidor la aceptó. */
-  const sincronizar = useCallback(async () => {
+  /**
+   * Envía las ventas de la cola. Una venta solo sale de la cola cuando el
+   * servidor la aceptó. Con el circuito abierto no se intenta (salvo que el
+   * cajero lo fuerce con el botón), para no martillar un gateway caído.
+   */
+  const sincronizar = useCallback(async (forzado = false) => {
     if (sincronizando.current) return;
     if (!colaDisponible()) return;
+    const c = circuito.current;
+    if (!c.puedeIntentar() && forzado !== true) {
+      setEstadoCircuito(c.instantanea());
+      return;
+    }
     sincronizando.current = true;
     try {
       for (const v of await obtenerVentasPendientes()) {
@@ -52,16 +66,20 @@ export default function PosApp() {
           const { registrarVentaOffline: r } = await gql(REGISTRAR_VENTA, {
             k: v.idempotencyKey, items: v.items, total: v.total, m: v.medicoMatricula || null
           });
+          c.registrarExito();
           await eliminarVentaSincronizada(v.idempotencyKey);
           setSeguimiento((s) => s.some((x) => x.id === r.id) ? s : [{ id: r.id, ticket: r.numeroTicket, total: v.total, estado: r.estado }, ...s]);
         } catch (e) {
           if (e instanceof ErrorDeRed) {
-            // Sin red: queda en la cola y no tiene sentido intentar el resto ahora.
+            // Sin red o gateway caído: queda en la cola, suma un fallo al
+            // circuito y no tiene sentido intentar el resto ahora.
+            c.registrarFallo(e);
             await registrarIntentoFallido(v, e.message);
             break;
           }
-          // Rechazo definitivo del servidor (regla de negocio): reintentar no lo
-          // arreglaría, así que sale de la cola y se informa al cajero.
+          // Rechazo definitivo del servidor (regla de negocio): hay conexión,
+          // pero reintentar no lo arreglaría. Sale de la cola y se avisa.
+          c.registrarExito();
           await eliminarVentaSincronizada(v.idempotencyKey);
           setMensaje({ tipo: "error", texto: `Venta rechazada por el servidor: ${e.message}` });
         }
@@ -70,9 +88,22 @@ export default function PosApp() {
       setMensaje({ tipo: "error", texto: `No se pudo leer la cola offline: ${e.message}` });
     } finally {
       sincronizando.current = false;
+      setEstadoCircuito(c.instantanea());
       refrescarPendientes();
     }
   }, [refrescarPendientes]);
+
+  // Sincronización automática: mientras haya ventas en cola se reintenta sola,
+  // al ritmo que permita el circuito (no solo al volver el evento "online").
+  const hayPendientes = pendientes.length > 0;
+  useEffect(() => {
+    if (!hayPendientes) return undefined;
+    const t = setInterval(() => {
+      setEstadoCircuito(circuito.current.instantanea());
+      if (navigator.onLine) sincronizar();
+    }, INTERVALO_SINCRONIZACION_MS);
+    return () => clearInterval(t);
+  }, [hayPendientes, sincronizar]);
 
   useEffect(() => {
     cargarCatalogo();
@@ -190,11 +221,20 @@ export default function PosApp() {
             style={{ padding: "10px 18px", background: "#2e7d32", color: "white", border: "none", borderRadius: 4, cursor: "pointer" }}>
             Cobrar
           </button>
-          <button onClick={sincronizar}
+          <button onClick={() => sincronizar(true)} title="Fuerza un intento aunque el circuito esté abierto"
             style={{ padding: "10px 14px", background: "#1565c0", color: "white", border: "none", borderRadius: 4, cursor: "pointer" }}>
             Sincronizar ({pendientes.length})
           </button>
         </div>
+
+        {estadoCircuito.estado !== "CERRADO" && (
+          <p role="status" style={{ padding: 8, borderRadius: 4, background: "#fff3e0", color: "#e65100", fontSize: 13 }}>
+            {estadoCircuito.estado === "ABIERTO"
+              ? `⚡ Servidor no disponible: circuito abierto tras ${estadoCircuito.fallos} fallo(s). Reintento automático en ${Math.ceil(estadoCircuito.reintentoEnMs / 1000)} s.`
+              : "⚡ Probando la conexión con el servidor (circuito semiabierto)…"}
+            {estadoCircuito.ultimoError && <><br /><small>{estadoCircuito.ultimoError}</small></>}
+          </p>
+        )}
 
         {mensaje && (
           <p style={{ padding: 8, borderRadius: 4, background: mensaje.tipo === "error" ? "#ffebee" : "#e8f5e9" }}>{mensaje.texto}</p>

@@ -119,7 +119,8 @@ El servicio de compras gestiona la deduplicación de idempotencia y las órdenes
 - **PK (Partition Key):** `orden_id` (String: `ORD#2026-001`)
 - **Atributos:**
   - `proveedor_id` (String: `PROV#LAB-BAGO`)
-  - `estado` (String: `SOLICITADA` | `APROBADA` | `CANCELADA` | `ENTREGADA`)
+  - `estado` (String: `BORRADOR` | `APROBADA` | `ANULADA` | `ENTREGADA`). Los valores heredados `SOLICITADA`/`CANCELADA` se leen como `BORRADOR`/`ANULADA`.
+  - `venta_origen_id`, `motivo_anulacion`, `confirmacion_proveedor`, `ultimo_error` (String, opcionales)
   - `detalles` (List of Maps: `[{ producto_id, cantidad, costo_unitario }]`)
   - `monto_total` (Number)
   - `fecha_emision` (String ISO8601)

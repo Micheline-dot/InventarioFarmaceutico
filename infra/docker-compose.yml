@@ -188,9 +188,14 @@ services:
       AWS_ACCESS_KEY_ID: dummyKeyId
       AWS_SECRET_ACCESS_KEY: dummySecretKey
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
-      # Habilita PUT /admin/fallos/proveedor para demostrar la compensación de
-      # la saga (SPIKE-03). En un despliegue real se deja en false.
+      # Habilita PUT /admin/fallos/{borrador|proveedor} para demostrar la
+      # compensación de la saga y el Circuit Breaker. En producción: false.
       FAULT_INJECTION_ENABLED: "true"
+      # Circuit Breaker del proveedor (ADR-009): se abre tras 3 fallos seguidos,
+      # permite una prueba a los 10 s y corta cada llamada a los 3 s.
+      CB_UMBRAL_FALLOS: "3"
+      CB_ESPERA_MS: "10000"
+      CB_TIMEOUT_MS: "3000"
     ports:
       - "3000:3000"
     depends_on:

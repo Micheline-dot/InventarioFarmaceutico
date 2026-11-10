@@ -12,6 +12,8 @@ type Producto @key(fields: "id", resolvable: false) {
   id: ID!
 }
 
+# Ciclo de vida: BORRADOR → APROBADA → ENTREGADA, o BORRADOR → ANULADA
+# (compensación de la saga). Un borrador se envía al proveedor solo al aprobarlo.
 type OrdenDeCompra @key(fields: "id") {
   id: ID!
   proveedorId: String!
@@ -19,8 +21,32 @@ type OrdenDeCompra @key(fields: "id") {
   estado: String!
   fechaEmision: String!
   montoTotal: Float!
-  motivoCancelacion: String
+  # Venta cuya saga generó el borrador (null en órdenes manuales o de CU-02).
+  ventaOrigenId: String
+  motivoAnulacion: String
+  confirmacionProveedor: String
+  # Último intento de aprobación fallido (la orden sigue en BORRADOR).
+  ultimoError: String
   detalles: [DetalleOrden!]!
+}
+
+type ResultadoAprobacion {
+  orden: OrdenDeCompra!
+  aprobada: Boolean!
+  error: String
+}
+
+# Circuit Breaker de la llamada al proveedor (ADR-009).
+type EstadoCircuito {
+  nombre: String!
+  estado: String!
+  fallosConsecutivos: Int!
+  umbralFallos: Int!
+  esperaMs: Int!
+  timeoutMs: Int!
+  reabreEn: String
+  ultimoError: String
+  aperturas: Int!
 }
 
 type DetalleOrden {
@@ -58,11 +84,13 @@ type SagaVenta {
 }
 
 type Query {
-  ordenesCompra: [OrdenDeCompra!]!
+  # Filtrable por estado, p. ej. ordenesCompra(estado: "BORRADOR") = pendientes de aprobación.
+  ordenesCompra(estado: String): [OrdenDeCompra!]!
   ordenCompra(id: ID!): OrdenDeCompra
   ordenesRecientes(dias: Int): [OrdenDeCompra!]!
   sagaVenta(ventaId: ID!): SagaVenta
   sagasVenta(limite: Int): [SagaVenta!]!
+  estadoProveedor: EstadoCircuito!
 }
 
 input DetalleOrdenInput {
@@ -77,5 +105,8 @@ type Mutation {
     proveedorNombre: String!
     detalles: [DetalleOrdenInput!]!
   ): OrdenDeCompra!
+  # El responsable aprueba un borrador: recién aquí se llama al proveedor
+  # (fuera de la saga). Si falla, la orden sigue en BORRADOR con su error.
+  aprobarOrdenCompra(id: ID!): ResultadoAprobacion!
   verificarIdempotencia(clave: String!): Boolean!
 }

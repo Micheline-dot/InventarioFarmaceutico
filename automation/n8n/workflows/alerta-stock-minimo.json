@@ -26,7 +26,7 @@
         "method": "POST",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "{\"query\": \"query { productosBajoStockMinimo { nombreComercial stockTotal stockMinimo } ordenesRecientes(dias: 1) { id estado motivoCancelacion detalles { producto { nombreComercial } } } }\"}"
+        "jsonBody": "{\"query\": \"query { productosBajoStockMinimo { nombreComercial stockTotal stockMinimo } ordenesRecientes(dias: 1) { id estado ultimoError motivoAnulacion detalles { producto { nombreComercial } } } }\"}"
       },
       "name": "Consultar supergrafo",
       "type": "n8n-nodes-base.httpRequest",
@@ -61,7 +61,7 @@
         "toEmail": "compras@farmacia.com",
         "fromEmail": "alertas@farmacia.com",
         "subject": "=Stock crítico: {{ $json.data.productosBajoStockMinimo.length }} producto(s) bajo el mínimo",
-        "text": "=Productos bajo el stock mínimo:\n{{ $json.data.productosBajoStockMinimo.map(p => `- ${p.nombreComercial}: ${p.stockTotal} (mínimo ${p.stockMinimo})`).join('\n') }}\n\nÓrdenes de reposición de las últimas 24 h (las genera el orquestador de Compras):\n{{ $json.data.ordenesRecientes.map(o => `- ${o.id} ${o.estado}${o.motivoCancelacion ? ' — ' + o.motivoCancelacion : ''}`).join('\n') || 'ninguna' }}\n\nUna orden CANCELADA indica que el proveedor no respondió: revisar la reposición manualmente."
+        "text": "=Productos bajo el stock mínimo:\n{{ $json.data.productosBajoStockMinimo.map(p => `- ${p.nombreComercial}: ${p.stockTotal} (mínimo ${p.stockMinimo})`).join('\n') }}\n\nÓrdenes de reposición de las últimas 24 h (Compras las crea en BORRADOR):\n{{ $json.data.ordenesRecientes.map(o => `- ${o.id} ${o.estado}${o.ultimoError ? ' — último intento: ' + o.ultimoError : ''}${o.motivoAnulacion ? ' — ' + o.motivoAnulacion : ''}`).join('\n') || 'ninguna' }}\n\nUna orden en BORRADOR espera la aprobación del responsable (mutación aprobarOrdenCompra). Si muestra «último intento», el proveedor no respondió y hay que reintentar."
       },
       "name": "Avisar a Compras",
       "type": "n8n-nodes-base.emailSend",

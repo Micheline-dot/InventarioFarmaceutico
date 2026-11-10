@@ -138,7 +138,7 @@ function definir({ gateway, modelosUrl, fetchImpl = fetch }) {
     },
     {
       name: "listar_ordenes_compra_recientes",
-      description: "Órdenes de compra a proveedores de los últimos N días, con su estado y motivo de cancelación.",
+      description: "Órdenes de compra a proveedores de los últimos N días: BORRADOR (pendiente de aprobación), APROBADA, ANULADA o ENTREGADA, con su último error si el proveedor falló.",
       inputSchema: {
         type: "object",
         properties: { dias: { type: "integer", minimum: 1, maximum: 365 } },
@@ -147,7 +147,7 @@ function definir({ gateway, modelosUrl, fetchImpl = fetch }) {
       async ejecutar({ dias = 7 } = {}) {
         const { ordenesRecientes } = await gateway.consultar(`query($d: Int) {
           ordenesRecientes(dias: $d) {
-            id proveedorNombre estado fechaEmision montoTotal motivoCancelacion
+            id proveedorNombre estado fechaEmision montoTotal motivoAnulacion ultimoError ventaOrigenId
             detalles { cantidad producto { nombreComercial } }
           }
         }`, { d: dias });
@@ -156,7 +156,7 @@ function definir({ gateway, modelosUrl, fetchImpl = fetch }) {
           totalOrdenes: ordenesRecientes.length,
           ordenes: ordenesRecientes.map(o => ({
             ordenId: o.id, proveedor: o.proveedorNombre, estado: o.estado, montoTotal: o.montoTotal,
-            fecha: o.fechaEmision, motivoCancelacion: o.motivoCancelacion ?? undefined,
+            fecha: o.fechaEmision, motivoAnulacion: o.motivoAnulacion ?? undefined, ultimoError: o.ultimoError ?? undefined, ventaOrigen: o.ventaOrigenId ?? undefined,
             productos: o.detalles.map(d => `${d.producto?.nombreComercial ?? "?"} × ${d.cantidad}`)
           }))
         };
@@ -236,7 +236,7 @@ function definir({ gateway, modelosUrl, fetchImpl = fetch }) {
     },
     {
       name: "generar_orden_reposicion",
-      description: "Crea una orden de compra de reposición hacia el proveedor. Acción con efectos: úsese solo si el usuario lo pide explícitamente.",
+      description: "Crea una orden de compra de reposición en BORRADOR (el responsable la aprueba después; no contacta al proveedor). Acción con efectos: úsese solo si el usuario lo pide explícitamente.",
       inputSchema: {
         type: "object",
         properties: {
@@ -253,7 +253,7 @@ function definir({ gateway, modelosUrl, fetchImpl = fetch }) {
         const { crearOrdenCompra } = await gateway.consultar(`mutation($p: String!, $n: String!, $d: [DetalleOrdenInput!]!) {
           crearOrdenCompra(proveedorId: $p, proveedorNombre: $n, detalles: $d) { id estado montoTotal }
         }`, { p: proveedorId, n: proveedorNombre, d: [{ productoId, cantidad, costoUnitario }] });
-        return { mensaje: "Orden de reposición creada", ...crearOrdenCompra };
+        return { mensaje: "Orden de reposición creada en BORRADOR: queda pendiente de aprobación del responsable de compras", ...crearOrdenCompra };
       }
     },
     {

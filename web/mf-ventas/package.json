@@ -4,7 +4,8 @@
   "description": "Microfrontend Remoto de Ventas (Punto de Venta) - React y Module Federation",
   "scripts": {
     "start": "webpack serve --mode development --port 3002",
-    "build": "webpack --mode production"
+    "build": "webpack --mode production",
+    "test": "node --test \"test/*.test.mjs\""
   },
   "dependencies": {
     "idb": "^8.0.0",

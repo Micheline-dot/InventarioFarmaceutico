@@ -60,3 +60,11 @@ test("una saga confirmada no puede compensarse", () => {
   saga.confirmar("ok");
   assert.throws(() => saga.iniciarCompensacion("tarde"));
 });
+
+test("borrador de reposición: se registra una sola vez y su anulación solo durante la compensación", () => {
+  const saga = SagaVenta.iniciar("v1", items);
+  saga.registrarStockReservado([]);
+  assert.equal(saga.registrarBorradorReposicion("ORD-V-v1"), true);
+  assert.equal(saga.registrarBorradorReposicion("ORD-V-v1"), false);
+  assert.throws(() => saga.registrarBorradorAnulado("ORD-V-v1"), /No se puede anular/);
+});

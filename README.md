@@ -90,7 +90,7 @@ DynamoDB no requiere script de inicialización: Compras crea sus tablas al arran
 | Comando | Qué prueba | Necesita el stack |
 | --- | --- | --- |
 | `npm run test:inventario` | 34 tests JUnit: dominio (FEFO), saga, GraphQL + Federation, consumidor AMQP, ArchUnit; 3 de integración con PostgreSQL real (Testcontainers, se omiten sin Docker) | No |
-| `npm run test:compras` | 23 tests: agregado `SagaVenta`, orquestador (éxito, compensación, rechazo, reentregas, recuperación tras caída), CU-02, subgrafo | No |
+| `npm run test:compras` | 42 tests: agregados `SagaVenta` y `OrdenDeCompra`, orquestador (borrador, compensación en los tres servicios, rechazo, reentregas, recuperación tras caída), aprobación fuera de la saga, Circuit Breaker, CU-02, subgrafo | No |
 | `npm run test:ventas` | 20 tests PHPUnit: transiciones, outbox, relay, comandos de la saga, carrera de reintentos, GraphQL | No |
 | `npm run test:ia` | 17 tests del servidor MCP (protocolo, herramientas, agente, stdio) + 17 de models-service | No |
 | `npm run test:arquitectura` | dependency-cruiser (Compras) y Deptrac (Ventas) | No |
@@ -136,7 +136,8 @@ La CI de GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml))
 | 4 | Agente de IA | `ai/mcp-server/src/agente.js` | Pestaña de voz o `POST /agente/consulta`; con `ANTHROPIC_API_KEY` usa Claude con tool use |
 | 5 | IA local y offline | `mobile/` | Escaneo de código de barras en el teléfono contra el catálogo local, en modo avión |
 | 6 | Idempotencia | Ventas (índice único), Compras (DynamoDB), Inventario (por `ventaId`) | `npm run test:idempotency` — 5 reintentos simultáneos, una venta, un descuento |
-| 7 | Saga con compensación | `services/compras/src/application/orchestrator/` | `PUT :3000/admin/fallos/proveedor {"fallos":1}` y vender bajo el mínimo → stock restaurado |
+| 7 | Saga con compensación | `services/compras/src/application/orchestrator/` | `PUT :3000/admin/fallos/borrador {"fallos":1}` y vender bajo el mínimo → venta COMPENSADA, borrador ANULADO, stock restaurado. Un proveedor caído **no** tumba la venta: la orden queda en BORRADOR |
+| — | Tolerancia a fallos | `services/compras/src/infrastructure/resiliencia/`, `web/mf-ventas/src/circuitoSincronizacion.mjs` | `npm run test:tolerancia` — Circuit Breaker del proveedor (se abre tras 3 fallos, corta sin llamar, se recupera solo) y de la sincronización offline del POS |
 | 8 | ML / visión | `ai/models-service/` | Holt-Winters para demanda; conteo de cajas y reconocimiento few-shot por imagen |
 | 9 | Automatización n8n | `automation/n8n/workflows/` | Alerta diaria de lotes por vencer; alerta horaria de stock crítico |
 | 10 | Reportes por voz | `web/shell/src/components/VoiceReporter.jsx` | Hablar → transcripción → agente → herramienta MCP → reporte |

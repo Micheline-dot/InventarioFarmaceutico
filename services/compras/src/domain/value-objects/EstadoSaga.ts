@@ -2,9 +2,9 @@
  * Estados de la saga de venta, tal como los define
  * docs/04-arquitectura/sagas/SAGA-venta.md.
  *
- *   INICIADA ──stock.reservado──▶ STOCK_RESERVADO ──paso 2 OK──▶ CONFIRMADA
+ *   INICIADA ──stock.reservado──▶ STOCK_RESERVADO ──borrador OK (o no hace falta)──▶ CONFIRMADA
  *      │                                 │
- *      │                                 └──paso 2 falla──▶ COMPENSANDO ──stock.liberado──▶ COMPENSADA
+ *      │                                 └──borrador falla──▶ COMPENSANDO ──stock.liberado──▶ COMPENSADA
  *      └──stock.reserva_fallida──▶ RECHAZADA
  */
 export enum EstadoSaga {

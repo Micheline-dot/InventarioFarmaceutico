@@ -231,13 +231,14 @@ Son tres personas, así que los bloques se agrupan en tres frentes. Cada frente 
 - [ ] Subgrafo GraphQL en cada servicio
 - [ ] Gateway federado levantado y consultable
 - [ ] Tabla de outbox + publicador en cada servicio
-- [ ] Orquestador de la saga en Compras
-- [ ] Compensación: liberar reserva de stock
-- [ ] Compensación: dejar la venta en estado pendiente
+- [x] Orquestador de la saga en Compras
+- [x] Compensación: liberar reserva de stock
+- [x] Compensación: dejar la venta en estado `COMPENSADA` con su motivo
+- [x] Compensación: anular el borrador de reposición en Compras (punto 8.3)
 - [ ] Tabla de claves de idempotencia en DynamoDB con TTL
 - [ ] Consumidor idempotente en los tres servicios
-- [ ] Prueba automatizada: venta duplicada no descuenta stock dos veces
-- [ ] Prueba automatizada: fallo en el tercer paso revierte los dos primeros
+- [x] Prueba automatizada: venta duplicada no descuenta stock dos veces
+- [x] Prueba automatizada: fallo en el tercer paso revierte los dos primeros
 
 ### Bloque B — Offline y sincronización
 
@@ -246,8 +247,8 @@ Son tres personas, así que los bloques se agrupan en tres frentes. Cada frente 
 - [ ] Generación de UUID en el cliente como clave de idempotencia
 - [ ] Movimientos de stock relativos, nunca absolutos
 - [ ] Envío controlado de la cola al recuperar conexión
-- [ ] Reintentos con espera creciente
-- [ ] Circuit Breaker en el cliente de sincronización
+- [x] Reintentos con espera creciente
+- [x] Circuit Breaker en el cliente de sincronización (y en la llamada al proveedor, ADR-009)
 - [ ] Estrategia de resolución de conflictos documentada
 - [ ] Límite de ventas offline por lote
 - [ ] Indicador visible de operaciones pendientes
@@ -383,7 +384,7 @@ Un requisito se da por cumplido solo si se puede mostrar funcionando en menos de
 | Protocolo MCP | El servidor listando sus herramientas y el agente invocando una | ☐ |
 | Tres bases de datos | Cada servicio escribiendo solo en la suya | ☐ |
 | Tres arquitecturas | La prueba de arquitectura fallando al introducir una dependencia prohibida | ☐ |
-| Tolerancia a fallos | Apagar un servicio y mostrar el Circuit Breaker actuando | ☐ |
+| Tolerancia a fallos | Apagar un servicio y mostrar el Circuit Breaker actuando | ✅ `npm run test:tolerancia` |
 | ICONIX | La cadena CU-01 completa: caso de uso, robustez, secuencia, código | ☐ |
 
 **Orden del recorrido en la defensa.** Empezar por la venta offline: deja montado el escenario para la saga, la idempotencia y la sincronización, y esos tres se defienden solos a partir de ahí. Terminar con el reporte por voz, que es lo que mejor impresiona.

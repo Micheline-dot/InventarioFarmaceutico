@@ -131,7 +131,7 @@ async function esperarSaga(ventaId, estadosFinales) {
   return esperar(
     `saga ${ventaId} en ${estadosFinales.join("|")}`,
     async () => (await gql(`query($id: ID!) {
-      sagaVenta(ventaId: $id) { estado motivo historial { paso resultado detalle } ordenReposicion { id estado } }
+      sagaVenta(ventaId: $id) { estado motivo historial { paso resultado detalle } ordenReposicion { id estado ventaOrigenId motivoAnulacion } }
     }`, { id: ventaId })).sagaVenta,
     saga => saga && estadosFinales.includes(saga.estado)
   );
@@ -141,12 +141,41 @@ async function estadoVenta(ventaId) {
   return (await gql(`query($id: ID!) { venta(id: $id) { estado motivo } }`, { id: ventaId })).venta;
 }
 
-async function configurarFallosProveedor(fallos) {
-  const r = await json(`${URL.compras}/admin/fallos/proveedor`, { method: "PUT", body: JSON.stringify({ fallos }) });
+/**
+ * Inyección de fallos en Compras. Puntos:
+ *  - "borrador":  la escritura del BORRADOR en el paso 3 de la saga (compensación).
+ *  - "proveedor": la llamada al proveedor al aprobar una orden (Circuit Breaker).
+ */
+async function configurarFallos(punto, fallos) {
+  const r = await json(`${URL.compras}/admin/fallos/${punto}`, { method: "PUT", body: JSON.stringify({ fallos }) });
   assert.equal(r.status, 200, `No se pudo configurar la inyección de fallos: ${JSON.stringify(r.body)}. ¿FAULT_INJECTION_ENABLED=true?`);
+}
+
+async function reiniciarCircuitoProveedor() {
+  const r = await json(`${URL.compras}/admin/circuito/proveedor`, { method: "DELETE" });
+  assert.equal(r.status, 200, `No se pudo reiniciar el circuito: ${JSON.stringify(r.body)}`);
+}
+
+const CAMPOS_ORDEN = "id estado ventaOrigenId ultimoError motivoAnulacion confirmacionProveedor";
+
+async function aprobarOrden(id) {
+  return (await gql(`mutation($id: ID!) { aprobarOrdenCompra(id: $id) { aprobada error orden { ${CAMPOS_ORDEN} } } }`, { id }))
+    .aprobarOrdenCompra;
+}
+
+async function crearOrdenManual(productoId, cantidad = 5) {
+  return (await gql(`mutation($d: [DetalleOrdenInput!]!) {
+    crearOrdenCompra(proveedorId: "PROV-DROGUERIA-CENTRAL", proveedorNombre: "Droguería Central Farmacéutica", detalles: $d) { ${CAMPOS_ORDEN} }
+  }`, { d: [{ productoId, cantidad, costoUnitario: 3.5 }] })).crearOrdenCompra;
+}
+
+async function estadoProveedor() {
+  return (await gql("{ estadoProveedor { estado fallosConsecutivos umbralFallos esperaMs reabreEn ultimoError aperturas } }"))
+    .estadoProveedor;
 }
 
 module.exports = {
   URL, gql, gqlCrudo, esperar, json, exigirStack, crearProductoConLote, stockDe,
-  registrarVenta, esperarSaga, estadoVenta, configurarFallosProveedor, randomUUID
+  registrarVenta, esperarSaga, estadoVenta, configurarFallos, reiniciarCircuitoProveedor,
+  aprobarOrden, crearOrdenManual, estadoProveedor, randomUUID
 };

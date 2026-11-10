@@ -1,6 +1,6 @@
 import { IProveedorGateway, ProveedorNoDisponibleError } from "../../application/ports/IProveedorGateway";
 import { OrdenDeCompra } from "../../domain/aggregates/OrdenDeCompra";
-import { InyectorFallos } from "./InyectorFallos";
+import { InyectorFallos } from "../fallos/InyectorFallos";
 
 /**
  * Proveedor simulado: responde tras una latencia realista y emite un número de
@@ -26,8 +26,8 @@ export class ProveedorSimuladoGateway implements IProveedorGateway {
 
 /**
  * Proveedor real por HTTP (se activa definiendo PROVEEDOR_URL). Aplica timeout
- * para que un proveedor colgado no bloquee la saga indefinidamente: el timeout
- * se trata como fallo del paso 2 y dispara la compensación.
+ * para que un proveedor colgado no bloquee la aprobación: el timeout cuenta como
+ * fallo, la orden sigue en BORRADOR y suma un fallo al Circuit Breaker (ADR-009).
  */
 export class HttpProveedorGateway implements IProveedorGateway {
   constructor(

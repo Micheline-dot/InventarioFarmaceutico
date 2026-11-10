@@ -60,6 +60,20 @@ input DetalleOrdenInput
   costoUnitario: Float!
 }
 
+type EstadoCircuito
+  @join__type(graph: COMPRAS)
+{
+  nombre: String!
+  estado: String!
+  fallosConsecutivos: Int!
+  umbralFallos: Int!
+  esperaMs: Int!
+  timeoutMs: Int!
+  reabreEn: String
+  ultimoError: String
+  aperturas: Int!
+}
+
 type ItemSaga
   @join__type(graph: COMPRAS)
 {
@@ -125,6 +139,7 @@ type Mutation
   @join__type(graph: VENTAS)
 {
   crearOrdenCompra(proveedorId: String!, proveedorNombre: String!, detalles: [DetalleOrdenInput!]!): OrdenDeCompra! @join__field(graph: COMPRAS)
+  aprobarOrdenCompra(id: ID!): ResultadoAprobacion! @join__field(graph: COMPRAS)
   verificarIdempotencia(clave: String!): Boolean! @join__field(graph: COMPRAS)
   reservarStock(productoId: String!, ventaId: String!, cantidad: Int!): ReservaStock! @join__field(graph: INVENTARIO)
   liberarReserva(reservaId: ID!): Boolean! @join__field(graph: INVENTARIO)
@@ -148,7 +163,10 @@ type OrdenDeCompra
   estado: String!
   fechaEmision: String!
   montoTotal: Float!
-  motivoCancelacion: String
+  ventaOrigenId: String
+  motivoAnulacion: String
+  confirmacionProveedor: String
+  ultimoError: String
   detalles: [DetalleOrden!]!
 }
 
@@ -183,11 +201,12 @@ type Query
   @join__type(graph: INVENTARIO)
   @join__type(graph: VENTAS)
 {
-  ordenesCompra: [OrdenDeCompra!]! @join__field(graph: COMPRAS)
+  ordenesCompra(estado: String): [OrdenDeCompra!]! @join__field(graph: COMPRAS)
   ordenCompra(id: ID!): OrdenDeCompra @join__field(graph: COMPRAS)
   ordenesRecientes(dias: Int): [OrdenDeCompra!]! @join__field(graph: COMPRAS)
   sagaVenta(ventaId: ID!): SagaVenta @join__field(graph: COMPRAS)
   sagasVenta(limite: Int): [SagaVenta!]! @join__field(graph: COMPRAS)
+  estadoProveedor: EstadoCircuito! @join__field(graph: COMPRAS)
   productos: [Producto!]! @join__field(graph: INVENTARIO)
   producto(id: ID!): Producto @join__field(graph: INVENTARIO)
   productoPorCodigo(codigoBarras: String!): Producto @join__field(graph: INVENTARIO)
@@ -233,6 +252,14 @@ type ReservaStock
   loteId: String!
   cantidad: Int!
   estado: String!
+}
+
+type ResultadoAprobacion
+  @join__type(graph: COMPRAS)
+{
+  orden: OrdenDeCompra!
+  aprobada: Boolean!
+  error: String
 }
 
 type SagaVenta

@@ -9,7 +9,8 @@
 
 | Dimensión | 2 de noviembre | Ahora |
 | --- | --- | --- |
-| Saga de venta | ❌ No arrancaba: el outbox de Ventas no se drenaba y nadie ejecutaba su consumidor | ✅ Orquestada por Compras de punta a punta: reservar → reponer → confirmar / compensar / rechazar |
+| Saga de venta | ❌ No arrancaba: el outbox de Ventas no se drenaba y nadie ejecutaba su consumidor | ✅ Orquestada por Compras, con los tres servicios compensables: venta → reserva → borrador de reposición. Un proveedor caído ya no anula ventas |
+| Tolerancia a fallos | ❌ Sin Circuit Breaker | ✅ Circuit Breaker en el proveedor (Compras) y en la sincronización offline del POS (ADR-009) |
 | Fallo de reserva | ❌ `reserva_fallida` se borraba con el rollback | ✅ Se publica en una transacción propia |
 | Reserva multi-ítem | ❌ No atómica, sin idempotencia, un solo lote por producto | ✅ Todo o nada, idempotente por `ventaId`, FEFO repartido entre lotes, ignora vencidos |
 | Pruebas | ❌ 7 scripts `console.log` que siempre pasaban | ✅ 111 unitarias/integración por servicio + 21 e2e contra el stack + CI |
@@ -36,7 +37,9 @@
 ### Compras (Node · DDD) — orquestador
 - Agregado `SagaVenta` persistido en DynamoDB (`SagasVenta`) con historial de pasos.
 - Reentregas: el estado se guarda antes de publicar y un evento repetido reenvía el comando del estado actual.
-- Orden de reposición con id derivado de la venta: un reintento tras una caída no duplica la orden ni repite la llamada al proveedor.
+- Paso 3 de la saga: la orden de reposición nace en **BORRADOR** (id derivado de la venta, sin duplicados tras una caída). Si falla, se compensan los tres servicios y el borrador se anula.
+- La compra real se aprueba fuera de la saga (`aprobarOrdenCompra`): si el proveedor falla, la orden sigue en BORRADOR con su error y la venta no se toca (plan de acción 8.3).
+- Circuit Breaker + timeout en la llamada al proveedor, observable con `estadoProveedor` (ADR-009).
 - CU-02 separado de la saga (`GenerarOrdenReposicionHandler`), idempotente por `eventId`.
 - `forzarFallo` eliminado del evento de dominio: la inyección de fallos vive en el adaptador del proveedor y solo con `FAULT_INJECTION_ENABLED=true`.
 - Publisher confirms, `prefetch(1)`, reconexión automática.
@@ -73,15 +76,16 @@
 | --- | --- | --- |
 | Inventario: 34 tests + ArchUnit | ✅ | ✅ |
 | Inventario: 3 tests con PostgreSQL real (mapeo JPA, rollback, concurrencia) | ⏭️ se omiten (sin Docker) | ✅ |
-| Compras: 23 tests + dependency-cruiser (0 violaciones) | ✅ | ✅ |
+| Compras: 42 tests + dependency-cruiser (0 violaciones) | ✅ | ✅ |
+| POS: 4 tests del Circuit Breaker de sincronización | ✅ | — |
 | Ventas: 20 tests + Deptrac (0 violaciones) | ✅ | ✅ |
 | MCP 17 tests · models-service 17 tests | ✅ | ✅ |
 | Supergrafo compone y contratos sincronizados | ✅ | ✅ |
 | Builds de los 4 frontends · typecheck Angular y móvil | ✅ | — |
 | Shell monta los 3 remotos (jsdom contra los dev servers) | ✅ | — |
-| e2e contra el stack (21 pruebas) | ❌ sin Docker: fallan avisando que el stack no está | ✅ |
+| e2e contra el stack (23 pruebas, incluida tolerancia a fallos) | ✅ (Docker en WSL) | ✅ |
 
-Instalar Docker Desktop permite correr `npm run infra:up && npm run test:e2e` localmente. Es el ensayo recomendado antes de la defensa.
+El stack corre localmente con Docker Engine dentro de WSL (`docker compose -f infra/docker-compose.yml up -d --wait` y luego `npm run test:e2e`). Es el ensayo recomendado antes de la defensa.
 
 ---
 

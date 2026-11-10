@@ -14,26 +14,23 @@ export interface ICrearOrdenDTO {
   }>;
 }
 
+/**
+ * Orden manual: nace como BORRADOR, igual que las automáticas. Se envía al
+ * proveedor solo cuando el responsable la aprueba (AprobarOrdenCompraHandler).
+ */
 export class CrearOrdenCompraHandler {
   constructor(private readonly ordenRepo: IOrdenCompraRepository) {}
 
   public async execute(dto: ICrearOrdenDTO): Promise<OrdenDeCompra> {
-    const ordenId = `ORD-${uuidv4().substring(0, 8).toUpperCase()}`;
-    const orden = new OrdenDeCompra(
-      ordenId,
-      dto.proveedorId,
-      dto.proveedorNombre
-    );
-
+    if (!dto.detalles?.length) throw new Error("La orden necesita al menos un detalle");
+    const orden = OrdenDeCompra.crearBorrador({
+      ordenId: `ORD-${uuidv4().substring(0, 8).toUpperCase()}`,
+      proveedorId: dto.proveedorId,
+      proveedorNombre: dto.proveedorNombre
+    });
     for (const d of dto.detalles) {
-      orden.agregarDetalle(
-        d.productoId,
-        new Cantidad(d.cantidad),
-        new PrecioUnitario(d.costoUnitario)
-      );
+      orden.agregarDetalle(d.productoId, new Cantidad(d.cantidad), new PrecioUnitario(d.costoUnitario));
     }
-
-    orden.aprobar();
     await this.ordenRepo.save(orden);
     return orden;
   }

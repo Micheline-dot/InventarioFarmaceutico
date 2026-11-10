@@ -8,13 +8,22 @@ import { DynamoDBIdempotenciaRepository } from "./infrastructure/dynamodb/Dynamo
 import { DynamoDBSagaRepository } from "./infrastructure/dynamodb/DynamoDBSagaRepository";
 import { RabbitMQSagaPublisher } from "./infrastructure/messaging/RabbitMQSagaPublisher";
 import { RabbitMQSagaConsumer } from "./infrastructure/messaging/RabbitMQSagaConsumer";
-import { InyectorFallos } from "./infrastructure/proveedor/InyectorFallos";
+import { InyectorFallos } from "./infrastructure/fallos/InyectorFallos";
+import { OrdenRepositoryConFallos } from "./infrastructure/fallos/OrdenRepositoryConFallos";
 import { HttpProveedorGateway, ProveedorSimuladoGateway } from "./infrastructure/proveedor/ProveedorGateways";
+import { ProveedorConCircuitBreaker } from "./infrastructure/proveedor/ProveedorConCircuitBreaker";
+import { CircuitBreaker } from "./infrastructure/resiliencia/CircuitBreaker";
 import { SagaOrchestrator } from "./application/orchestrator/SagaOrchestrator";
 import { GenerarOrdenReposicionHandler } from "./application/commands/GenerarOrdenReposicionHandler";
+import { AprobarOrdenCompraHandler } from "./application/commands/AprobarOrdenCompraHandler";
 import { IProveedorGateway } from "./application/ports/IProveedorGateway";
 import { createComprasSubgraphServer } from "./infrastructure/graphql/ComprasSubgraph";
 import { ClaveIdempotencia } from "./domain/value-objects/ClaveIdempotencia";
+
+const entero = (valor: string | undefined, porDefecto: number) => {
+  const n = Number(valor);
+  return Number.isFinite(n) && n > 0 ? n : porDefecto;
+};
 
 async function main() {
   const app = express();
@@ -28,24 +37,38 @@ async function main() {
   // errores por cada petición.
   await asegurarEsquemaDynamoDB(dynamoClient);
 
-  const ordenRepo = new DynamoDBOrdenRepository(dynamoClient);
+  const inyeccionHabilitada = process.env.FAULT_INJECTION_ENABLED === "true";
+  const fallos = {
+    proveedor: new InyectorFallos(inyeccionHabilitada, "HTTP_503"),
+    borrador: new InyectorFallos(inyeccionHabilitada, "TIMEOUT")
+  };
+
+  const ordenRepo = new OrdenRepositoryConFallos(new DynamoDBOrdenRepository(dynamoClient), fallos.borrador);
   const idempotenciaRepo = new DynamoDBIdempotenciaRepository(dynamoClient);
   const sagaRepo = new DynamoDBSagaRepository(dynamoClient);
 
-  const fallos = new InyectorFallos(process.env.FAULT_INJECTION_ENABLED === "true");
-  const proveedor: IProveedorGateway = process.env.PROVEEDOR_URL
-    ? new HttpProveedorGateway(process.env.PROVEEDOR_URL, fallos)
-    : new ProveedorSimuladoGateway(fallos);
+  // Proveedor (real por HTTP o simulado) envuelto en un Circuit Breaker (ADR-009).
+  const circuitoProveedor = new CircuitBreaker({
+    nombre: "proveedor",
+    umbralFallos: entero(process.env.CB_UMBRAL_FALLOS, 3),
+    esperaMs: entero(process.env.CB_ESPERA_MS, 15000),
+    timeoutMs: entero(process.env.CB_TIMEOUT_MS, 3000)
+  });
+  const proveedorBase: IProveedorGateway = process.env.PROVEEDOR_URL
+    ? new HttpProveedorGateway(process.env.PROVEEDOR_URL, fallos.proveedor)
+    : new ProveedorSimuladoGateway(fallos.proveedor);
+  const proveedor = new ProveedorConCircuitBreaker(proveedorBase, circuitoProveedor);
 
   const publisher = new RabbitMQSagaPublisher();
-  const orchestrator = new SagaOrchestrator(sagaRepo, ordenRepo, proveedor, publisher);
-  const reposicion = new GenerarOrdenReposicionHandler(ordenRepo, idempotenciaRepo, proveedor, publisher);
+  const orchestrator = new SagaOrchestrator(sagaRepo, ordenRepo, publisher);
+  const reposicion = new GenerarOrdenReposicionHandler(ordenRepo, idempotenciaRepo, publisher);
+  const aprobarOrden = new AprobarOrdenCompraHandler(ordenRepo, proveedor, publisher);
 
   const consumer = new RabbitMQSagaConsumer(orchestrator, reposicion);
   void consumer.start();
 
   app.get("/health", (_req, res) => {
-    res.json({ status: "ok", service: "compras" });
+    res.json({ status: "ok", service: "compras", circuitoProveedor: circuitoProveedor.instantanea().estado });
   });
 
   // Endpoint REST de verificación de idempotencia para la cola offline
@@ -68,22 +91,35 @@ async function main() {
     }
   });
 
-  // Inyección de fallos del proveedor para demostrar la compensación (SPIKE-03).
+  // Inyección de fallos para las demos (compensación y Circuit Breaker).
   // Solo existe si el servicio arrancó con FAULT_INJECTION_ENABLED=true.
-  if (fallos.habilitado) {
-    app.get("/admin/fallos/proveedor", (_req, res) => res.json(fallos.consultar()));
-    app.put("/admin/fallos/proveedor", (req, res) => {
+  if (inyeccionHabilitada) {
+    const punto = (nombre: string) => (fallos as Record<string, InyectorFallos>)[nombre];
+    app.get("/admin/fallos/:punto", (req, res) => {
+      const inyector = punto(req.params.punto);
+      return inyector ? res.json(inyector.consultar()) : res.status(404).json({ error: "punto desconocido (proveedor | borrador)" });
+    });
+    app.put("/admin/fallos/:punto", (req, res) => {
+      const inyector = punto(req.params.punto);
+      if (!inyector) return res.status(404).json({ error: "punto desconocido (proveedor | borrador)" });
       try {
         const { fallos: n, codigo } = req.body ?? {};
-        res.json(fallos.configurar(Number(n), codigo));
+        return res.json(inyector.configurar(Number(n), codigo));
       } catch (err: any) {
-        res.status(400).json({ error: err.message });
+        return res.status(400).json({ error: err.message });
       }
     });
-    console.warn("[Compras] Inyección de fallos HABILITADA en /admin/fallos/proveedor (solo para demo/pruebas)");
+    app.delete("/admin/circuito/proveedor", (_req, res) => {
+      circuitoProveedor.reiniciar();
+      res.json(circuitoProveedor.instantanea());
+    });
+    console.warn("[Compras] Inyección de fallos HABILITADA en /admin/fallos/{proveedor|borrador} (solo para demo/pruebas)");
   }
 
-  const apollo = createComprasSubgraphServer(ordenRepo, idempotenciaRepo, sagaRepo);
+  const apollo = createComprasSubgraphServer({
+    ordenRepo, idempotenciaRepo, sagaRepo, aprobarOrden,
+    circuitoProveedor: () => circuitoProveedor.instantanea()
+  });
   await apollo.start();
   app.use("/api/graphql", expressMiddleware(apollo));
 

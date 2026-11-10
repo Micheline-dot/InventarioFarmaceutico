@@ -2,12 +2,11 @@ import { beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { GenerarOrdenReposicionHandler } from "../src/application/commands/GenerarOrdenReposicionHandler";
 import { EstadoOrden } from "../src/domain/value-objects/EstadoOrden";
-import { IdempotenciaEnMemoria, OrdenesEnMemoria, ProveedorFalso, PublisherEspia } from "./fakes";
+import { IdempotenciaEnMemoria, OrdenesEnMemoria, PublisherEspia } from "./fakes";
 
-describe("CU-02 — reposición automática fuera de una venta", () => {
+describe("CU-02 — reposición fuera de una venta", () => {
   let ordenes: OrdenesEnMemoria;
   let idem: IdempotenciaEnMemoria;
-  let proveedor: ProveedorFalso;
   let bus: PublisherEspia;
   let handler: GenerarOrdenReposicionHandler;
 
@@ -16,34 +15,25 @@ describe("CU-02 — reposición automática fuera de una venta", () => {
   beforeEach(() => {
     ordenes = new OrdenesEnMemoria();
     idem = new IdempotenciaEnMemoria();
-    proveedor = new ProveedorFalso();
     bus = new PublisherEspia();
-    handler = new GenerarOrdenReposicionHandler(ordenes, idem, proveedor, bus);
+    handler = new GenerarOrdenReposicionHandler(ordenes, idem, bus);
   });
 
-  test("genera y aprueba la orden, y anuncia orden.generada", async () => {
+  test("crea un BORRADOR pendiente de aprobación y anuncia orden.borrador_creada", async () => {
     const orden = await handler.execute(evento);
-    assert.equal(orden?.getEstado(), EstadoOrden.APROBADA);
+    assert.equal(orden?.getEstado(), EstadoOrden.BORRADOR);
     assert.equal(orden?.getDetalles()[0].cantidad, 28);
-    assert.deepEqual(bus.claves(), ["orden.generada"]);
+    assert.deepEqual(bus.claves(), ["orden.borrador_creada"]);
   });
 
-  test("ignora el evento si pertenece a una venta: la saga ya decide la reposición", async () => {
+  test("ignora el evento si pertenece a una venta: el borrador lo crea la saga", async () => {
     assert.equal(await handler.execute({ ...evento, ventaId: "v1" }), null);
     assert.equal(ordenes.filas.size, 0);
   });
 
-  test("es idempotente por eventId: una reentrega no genera una segunda orden", async () => {
+  test("es idempotente por eventId: una reentrega no genera un segundo borrador", async () => {
     await handler.execute(evento);
     await handler.execute(evento);
     assert.equal(ordenes.filas.size, 1);
-    assert.equal(proveedor.llamadas, 1);
-  });
-
-  test("si el proveedor falla, cancela la orden y anuncia orden.fallida (sin compensar inventario)", async () => {
-    proveedor.falla = true;
-    const orden = await handler.execute(evento);
-    assert.equal(orden?.getEstado(), EstadoOrden.CANCELADA);
-    assert.deepEqual(bus.claves(), ["orden.fallida"]);
   });
 });

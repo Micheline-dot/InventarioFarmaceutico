@@ -24,7 +24,7 @@ function gatewayFalso() {
     consultas,
     async consultar(query, variables) {
       consultas.push({ query, variables });
-      if (query.includes("crearOrdenCompra")) return { crearOrdenCompra: { id: "ORD-1", estado: "APROBADA", montoTotal: 35 } };
+      if (query.includes("crearOrdenCompra")) return { crearOrdenCompra: { id: "ORD-1", estado: "BORRADOR", montoTotal: 35 } };
       if (query.includes("reporteVentasSemanales")) {
         return {
           reporteVentasSemanales: { totalRecaudado: 13.3, cantidadTransacciones: 2, productosMasVendidos: [

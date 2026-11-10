@@ -1,8 +1,22 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { createComprasSubgraphServer } from "../src/infrastructure/graphql/ComprasSubgraph";
+import { AprobarOrdenCompraHandler } from "../src/application/commands/AprobarOrdenCompraHandler";
 import { SagaVenta } from "../src/domain/aggregates/SagaVenta";
-import { IdempotenciaEnMemoria, OrdenesEnMemoria, SagasEnMemoria } from "./fakes";
+import { CircuitBreaker } from "../src/infrastructure/resiliencia/CircuitBreaker";
+import { IdempotenciaEnMemoria, OrdenesEnMemoria, ProveedorFalso, PublisherEspia, SagasEnMemoria } from "./fakes";
+
+function crearServidor(opciones: { sagas?: SagasEnMemoria; ordenes?: OrdenesEnMemoria; proveedor?: ProveedorFalso } = {}) {
+  const ordenRepo = opciones.ordenes ?? new OrdenesEnMemoria();
+  const circuito = new CircuitBreaker({ nombre: "proveedor", umbralFallos: 3, esperaMs: 1000, timeoutMs: 500 });
+  return createComprasSubgraphServer({
+    ordenRepo,
+    idempotenciaRepo: new IdempotenciaEnMemoria(),
+    sagaRepo: opciones.sagas ?? new SagasEnMemoria(),
+    aprobarOrden: new AprobarOrdenCompraHandler(ordenRepo, opciones.proveedor ?? new ProveedorFalso(), new PublisherEspia()),
+    circuitoProveedor: () => circuito.instantanea()
+  });
+}
 
 async function ejecutar(server: ReturnType<typeof createComprasSubgraphServer>, query: string, variables?: Record<string, unknown>) {
   const res = await server.executeOperation({ query, variables });
@@ -15,8 +29,7 @@ async function ejecutar(server: ReturnType<typeof createComprasSubgraphServer>, 
 
 describe("Subgrafo GraphQL de Compras", () => {
   test("publica su SDL federado con SagaVenta y la referencia a Producto", async () => {
-    const server = createComprasSubgraphServer(new OrdenesEnMemoria(), new IdempotenciaEnMemoria(), new SagasEnMemoria());
-    const data = await ejecutar(server, "{ _service { sdl } }");
+    const data = await ejecutar(crearServidor(), "{ _service { sdl } }");
     assert.match(data._service.sdl, /type SagaVenta/);
     assert.match(data._service.sdl, /type Producto\s+@key\(fields: "id", resolvable: false\)/);
   });
@@ -28,13 +41,35 @@ describe("Subgrafo GraphQL de Compras", () => {
     saga.confirmar("ok");
     await sagas.save(saga);
 
-    const server = createComprasSubgraphServer(new OrdenesEnMemoria(), new IdempotenciaEnMemoria(), sagas);
-    const data = await ejecutar(server, `query($id: ID!) {
+    const data = await ejecutar(crearServidor({ sagas }), `query($id: ID!) {
       sagaVenta(ventaId: $id) { estado historial { paso } items { producto { id } cantidad } }
     }`, { id: "v-42" });
 
     assert.equal(data.sagaVenta.estado, "CONFIRMADA");
     assert.deepEqual(data.sagaVenta.historial.map((p: any) => p.paso), ["INICIO", "RESERVA_STOCK", "CONFIRMACION"]);
     assert.deepEqual(data.sagaVenta.items, [{ producto: { id: "p-9" }, cantidad: 1 }]);
+  });
+
+  test("crearOrdenCompra deja un BORRADOR y aprobarOrdenCompra lo aprueba con el proveedor", async () => {
+    const server = crearServidor();
+    const { crearOrdenCompra: o } = await ejecutar(server, `mutation {
+      crearOrdenCompra(proveedorId: "P1", proveedorNombre: "Droguería", detalles: [{ productoId: "p1", cantidad: 2, costoUnitario: 3 }]) { id estado }
+    }`);
+    assert.equal(o.estado, "BORRADOR");
+
+    const { ordenesCompra } = await ejecutar(server, `{ ordenesCompra(estado: "BORRADOR") { id } }`);
+    assert.deepEqual(ordenesCompra, [{ id: o.id }]);
+
+    const { aprobarOrdenCompra: r } = await ejecutar(server, `mutation($id: ID!) {
+      aprobarOrdenCompra(id: $id) { aprobada error orden { estado confirmacionProveedor } }
+    }`, { id: o.id });
+    assert.equal(r.aprobada, true);
+    assert.equal(r.orden.estado, "APROBADA");
+    assert.match(r.orden.confirmacionProveedor, /^CONF-/);
+  });
+
+  test("estadoProveedor expone el Circuit Breaker", async () => {
+    const data = await ejecutar(crearServidor(), "{ estadoProveedor { nombre estado fallosConsecutivos umbralFallos } }");
+    assert.deepEqual(data.estadoProveedor, { nombre: "proveedor", estado: "CERRADO", fallosConsecutivos: 0, umbralFallos: 3 });
   });
 });

@@ -1,7 +1,7 @@
-import { DynamoDBClient, PutItemCommand, GetItemCommand, ScanCommand } from "@aws-sdk/client-dynamodb";
+import { DynamoDBClient, PutItemCommand, GetItemCommand, ScanCommand, AttributeValue } from "@aws-sdk/client-dynamodb";
 import { IOrdenCompraRepository } from "../../domain/repositories/IOrdenCompraRepository";
 import { OrdenDeCompra, IDetalleOrden } from "../../domain/aggregates/OrdenDeCompra";
-import { EstadoOrden } from "../../domain/value-objects/EstadoOrden";
+import { estadoOrdenDesde } from "../../domain/value-objects/EstadoOrden";
 import { Cantidad } from "../../domain/value-objects/Cantidad";
 import { PrecioUnitario } from "../../domain/value-objects/PrecioUnitario";
 
@@ -19,6 +19,13 @@ export class DynamoDBOrdenRepository implements IOrdenCompraRepository {
       }
     }));
 
+    const opcionales: Record<string, AttributeValue> = {};
+    const agregar = (clave: string, valor?: string) => { if (valor) opcionales[clave] = { S: valor }; };
+    agregar("venta_origen_id", orden.getVentaOrigenId());
+    agregar("motivo_anulacion", orden.getMotivoAnulacion());
+    agregar("confirmacion_proveedor", orden.getConfirmacionProveedor());
+    agregar("ultimo_error", orden.getUltimoError());
+
     await this.client.send(new PutItemCommand({
       TableName: this.tableName,
       Item: {
@@ -29,7 +36,7 @@ export class DynamoDBOrdenRepository implements IOrdenCompraRepository {
         monto_total: { N: orden.calcularMontoTotal().toString() },
         fecha_emision: { S: orden.getFechaEmision().toISOString() },
         detalles: { L: detallesList },
-        ...(orden.getMotivoCancelacion() ? { motivo_cancelacion: { S: orden.getMotivoCancelacion()! } } : {})
+        ...opcionales
       }
     }));
   }
@@ -37,13 +44,10 @@ export class DynamoDBOrdenRepository implements IOrdenCompraRepository {
   public async findById(id: string): Promise<OrdenDeCompra | null> {
     const res = await this.client.send(new GetItemCommand({
       TableName: this.tableName,
-      Key: {
-        orden_id: { S: id }
-      }
+      Key: { orden_id: { S: id } },
+      ConsistentRead: true
     }));
-
-    if (!res.Item) return null;
-    return this.mapToDomain(res.Item);
+    return res.Item ? this.mapToDomain(res.Item) : null;
   }
 
   public async findRecent(dias: number = 7): Promise<OrdenDeCompra[]> {
@@ -54,36 +58,36 @@ export class DynamoDBOrdenRepository implements IOrdenCompraRepository {
   }
 
   public async findAll(): Promise<OrdenDeCompra[]> {
-    const res = await this.client.send(new ScanCommand({
-      TableName: this.tableName
-    }));
-
-    if (!res.Items) return [];
-    return res.Items.map(item => this.mapToDomain(item));
+    const res = await this.client.send(new ScanCommand({ TableName: this.tableName }));
+    return (res.Items ?? [])
+      .map(item => this.mapToDomain(item))
+      .sort((a, b) => b.getFechaEmision().getTime() - a.getFechaEmision().getTime());
   }
 
   private mapToDomain(item: Record<string, any>): OrdenDeCompra {
     const detalles: IDetalleOrden[] = [];
-    if (item.detalles && item.detalles.L) {
-      for (const d of item.detalles.L) {
-        if (d.M) {
-          detalles.push({
-            productoId: d.M.producto_id.S || "",
-            cantidad: new Cantidad(parseInt(d.M.cantidad.N || "1", 10)),
-            costoUnitario: new PrecioUnitario(parseFloat(d.M.costo_unitario.N || "0"))
-          });
-        }
+    for (const d of item.detalles?.L ?? []) {
+      if (d.M) {
+        detalles.push({
+          productoId: d.M.producto_id.S || "",
+          cantidad: new Cantidad(parseInt(d.M.cantidad.N || "1", 10)),
+          costoUnitario: new PrecioUnitario(parseFloat(d.M.costo_unitario.N || "0"))
+        });
       }
     }
 
-    return new OrdenDeCompra(
-      item.orden_id.S || "",
-      item.proveedor_id.S || "",
-      item.proveedor_nombre?.S || "Proveedor Desconocido",
-      (item.estado.S as EstadoOrden) || EstadoOrden.SOLICITADA,
+    return OrdenDeCompra.rehidratar({
+      ordenId: item.orden_id.S || "",
+      proveedorId: item.proveedor_id.S || "",
+      proveedorNombre: item.proveedor_nombre?.S || "Proveedor Desconocido",
+      estado: estadoOrdenDesde(item.estado?.S),
       detalles,
-      item.fecha_emision?.S ? new Date(item.fecha_emision.S) : new Date(),
-      item.motivo_cancelacion?.S
-    );
+      fechaEmision: item.fecha_emision?.S ? new Date(item.fecha_emision.S) : new Date(),
+      ventaOrigenId: item.venta_origen_id?.S,
+      // motivo_cancelacion: nombre usado por versiones anteriores.
+      motivoAnulacion: item.motivo_anulacion?.S ?? item.motivo_cancelacion?.S,
+      confirmacionProveedor: item.confirmacion_proveedor?.S,
+      ultimoError: item.ultimo_error?.S
+    });
   }
 }

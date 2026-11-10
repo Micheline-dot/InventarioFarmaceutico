@@ -86,11 +86,16 @@ export class SagaVenta {
     return true;
   }
 
-  public asociarOrdenReposicion(ordenId: string): void {
+  /** Paso 3 completado por Compras: el borrador de reposición quedó registrado. */
+  public registrarBorradorReposicion(ordenId: string, ahora: Date = new Date()): boolean {
+    if (this.ordenReposicionId === ordenId && this.historial.some(p => p.paso === "BORRADOR_REPOSICION")) return false;
+    this.exigir(EstadoSaga.STOCK_RESERVADO, "registrar el borrador de");
     this.ordenReposicionId = ordenId;
+    this.registrar("BORRADOR_REPOSICION", "OK", `Orden ${ordenId} creada en BORRADOR; la aprueba el responsable de compras`, ahora);
+    return true;
   }
 
-  /** Paso 2 completado: la venta queda firme. */
+  /** La venta queda firme. */
   public confirmar(detalle: string, ahora: Date = new Date()): boolean {
     if (this.estado === EstadoSaga.CONFIRMADA) return false;
     this.exigir(EstadoSaga.STOCK_RESERVADO, "confirmar");
@@ -99,14 +104,29 @@ export class SagaVenta {
     return true;
   }
 
-  /** Paso 2 falló: se ordena deshacer el paso 1. */
-  public iniciarCompensacion(motivo: string, ahora: Date = new Date()): boolean {
+  /**
+   * El paso 3 (borrador de reposición) falló: se ordena deshacer los pasos
+   * anteriores en los tres servicios.
+   */
+  public iniciarCompensacion(motivo: string, ordenId?: string, ahora: Date = new Date()): boolean {
     if (this.estado === EstadoSaga.COMPENSANDO || this.estado === EstadoSaga.COMPENSADA) return false;
     this.exigir(EstadoSaga.STOCK_RESERVADO, "compensar");
     this.estado = EstadoSaga.COMPENSANDO;
     this.motivo = motivo;
-    this.registrar("REPOSICION", "FALLO", motivo, ahora);
-    this.registrar("COMPENSACION", "INFO", "Se ordenó liberar el stock reservado y anular la venta", ahora);
+    if (ordenId) this.ordenReposicionId = ordenId;
+    this.registrar("BORRADOR_REPOSICION", "FALLO", motivo, ahora);
+    this.registrar("COMPENSACION", "INFO",
+      "Se ordenó liberar el stock reservado, anular la venta y anular el borrador de reposición", ahora);
+    return true;
+  }
+
+  /** Compras anuló su propio borrador como parte de la compensación. */
+  public registrarBorradorAnulado(ordenId: string, ahora: Date = new Date()): boolean {
+    if (this.historial.some(p => p.paso === "BORRADOR_ANULADO")) return false;
+    if (this.estado !== EstadoSaga.COMPENSANDO && this.estado !== EstadoSaga.COMPENSADA) {
+      throw new Error(`No se puede anular el borrador de la saga ${this.ventaId} en estado ${this.estado}`);
+    }
+    this.registrar("BORRADOR_ANULADO", "OK", `Orden ${ordenId} anulada`, ahora);
     return true;
   }
 

@@ -6,6 +6,9 @@ import { IIdempotenciaRepository } from "../src/domain/repositories/IIdempotenci
 import { IOrdenCompraRepository } from "../src/domain/repositories/IOrdenCompraRepository";
 import { ISagaVentaRepository } from "../src/domain/repositories/ISagaVentaRepository";
 import { ClaveIdempotencia } from "../src/domain/value-objects/ClaveIdempotencia";
+import { Cantidad } from "../src/domain/value-objects/Cantidad";
+import { EstadoOrden } from "../src/domain/value-objects/EstadoOrden";
+import { PrecioUnitario } from "../src/domain/value-objects/PrecioUnitario";
 
 /**
  * Dobles en memoria de los puertos. Los repositorios guardan copias
@@ -41,10 +44,33 @@ function volcarSaga(s: SagaVenta) {
 
 export class OrdenesEnMemoria implements IOrdenCompraRepository {
   public readonly filas = new Map<string, OrdenDeCompra>();
-  async save(o: OrdenDeCompra): Promise<void> { this.filas.set(o.getOrdenId(), o); }
-  async findById(id: string): Promise<OrdenDeCompra | null> { return this.filas.get(id) ?? null; }
-  async findRecent(): Promise<OrdenDeCompra[]> { return [...this.filas.values()]; }
-  async findAll(): Promise<OrdenDeCompra[]> { return [...this.filas.values()]; }
+  /** Si es true, el próximo save de un BORRADOR escribe pero lanza error (timeout tras confirmar). */
+  public fallarProximoBorrador = false;
+  async save(o: OrdenDeCompra): Promise<void> {
+    this.filas.set(o.getOrdenId(), copiarOrden(o));
+    if (this.fallarProximoBorrador && o.getEstado() === EstadoOrden.BORRADOR) {
+      this.fallarProximoBorrador = false;
+      throw new Error("timeout de DynamoDB");
+    }
+  }
+  async findById(id: string): Promise<OrdenDeCompra | null> {
+    const o = this.filas.get(id);
+    return o ? copiarOrden(o) : null;
+  }
+  async findRecent(): Promise<OrdenDeCompra[]> { return [...this.filas.values()].map(copiarOrden); }
+  async findAll(): Promise<OrdenDeCompra[]> { return [...this.filas.values()].map(copiarOrden); }
+}
+
+function copiarOrden(o: OrdenDeCompra): OrdenDeCompra {
+  return OrdenDeCompra.rehidratar({
+    ordenId: o.getOrdenId(), proveedorId: o.getProveedorId(), proveedorNombre: o.getProveedorNombre(),
+    estado: o.getEstado(), fechaEmision: o.getFechaEmision(), ventaOrigenId: o.getVentaOrigenId(),
+    motivoAnulacion: o.getMotivoAnulacion(), confirmacionProveedor: o.getConfirmacionProveedor(),
+    ultimoError: o.getUltimoError(),
+    detalles: o.getDetalles().map(d => ({
+      productoId: d.productoId, cantidad: new Cantidad(d.cantidad), costoUnitario: new PrecioUnitario(d.costoUnitario)
+    }))
+  });
 }
 
 export class IdempotenciaEnMemoria implements IIdempotenciaRepository {
