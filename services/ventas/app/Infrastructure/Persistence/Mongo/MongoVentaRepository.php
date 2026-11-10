@@ -5,6 +5,8 @@ namespace App\Infrastructure\Persistence\Mongo;
 use App\Domain\Entities\EstadoVenta;
 use App\Domain\Entities\EventoDominio;
 use App\Domain\Entities\ItemVenta;
+use App\Domain\Entities\MedioPago;
+use App\Domain\Entities\Pago;
 use App\Domain\Entities\RecetaMedica;
 use App\Domain\Entities\Venta;
 use App\Domain\Exceptions\VentaDuplicadaException;
@@ -168,6 +170,14 @@ class MongoVentaRepository implements VentaRepositoryInterface, OutboxStoreInter
                 'medico_matricula' => $receta->getMedicoMatricula(),
                 'receta_url' => $receta->getRecetaUrl(),
             ],
+            'forma_pago' => $venta->getFormaPago()->value,
+            'pagos' => array_map(fn(Pago $p) => [
+                'medio' => $p->medio->value,
+                'monto' => $p->monto,
+                'monto_recibido' => $p->montoRecibido,
+                'cambio' => $p->cambio(),
+                'referencia' => $p->referencia,
+            ], $venta->getPagos()),
         ];
     }
 
@@ -195,6 +205,17 @@ class MongoVentaRepository implements VentaRepositoryInterface, OutboxStoreInter
             );
         }
 
+        $pagos = [];
+        foreach ($doc['pagos'] ?? [] as $p) {
+            $p = (array)$p;
+            $pagos[] = new Pago(
+                medio: MedioPago::from($p['medio']),
+                monto: (float)$p['monto'],
+                montoRecibido: isset($p['monto_recibido']) ? (float)$p['monto_recibido'] : null,
+                referencia: $p['referencia'] ?? null
+            );
+        }
+
         $fecha = ($doc['fecha_emision'] ?? null) instanceof UTCDateTime
             ? $doc['fecha_emision']->toDateTime()
             : new \DateTime();
@@ -208,7 +229,8 @@ class MongoVentaRepository implements VentaRepositoryInterface, OutboxStoreInter
             items: $items,
             recetaMedica: $receta,
             totalForzado: (float)($doc['total'] ?? 0.0),
-            motivo: $doc['motivo'] ?? null
+            motivo: $doc['motivo'] ?? null,
+            pagos: $pagos
         );
     }
 

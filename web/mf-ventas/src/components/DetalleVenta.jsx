@@ -3,6 +3,7 @@ import { gql, DETALLE_VENTA } from "../api";
 import { COLOR_ESTADO, dinero } from "../estilos";
 import { FotoProducto } from "./TarjetaProducto";
 import Comprobante from "./Comprobante";
+import { ICONO_FORMA, NOMBRE_FORMA } from "../cobro.mjs";
 
 const NOMBRE_PASO = {
   INICIO: "Venta recibida",
@@ -104,6 +105,17 @@ export default function DetalleVenta({ ventaId, imagenes, onCerrar }) {
                   <td style={{ textAlign: "right", fontWeight: 700, fontSize: 18, paddingTop: 10 }}>{dinero(venta.total)}</td></tr>
               </tfoot>
             </table>
+
+            <div className="pos-caja" style={{ marginTop: 12 }}>
+              <div><strong>Forma de pago</strong><strong>{ICONO_FORMA[venta.formaPago]} {NOMBRE_FORMA[venta.formaPago]}</strong></div>
+              {venta.pagos.map((p, i) => (
+                <div key={i}>
+                  <span>{p.medio === "QR" ? `QR · ref. ${p.referencia}` : `Efectivo · recibido ${dinero(p.montoRecibido)}`}</span>
+                  <span>{dinero(p.monto)}</span>
+                </div>
+              ))}
+              {venta.cambio > 0 && <div><span>Cambio entregado</span><span>{dinero(venta.cambio)}</span></div>}
+            </div>
 
             {venta.recetaMedica?.requerida && (
               <p className="pos-sub">Receta médica · matrícula {venta.recetaMedica.medicoMatricula ?? "—"}</p>

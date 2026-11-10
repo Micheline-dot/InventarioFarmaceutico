@@ -118,12 +118,13 @@ async function stockDe(productoId) {
 }
 
 /** Registra una venta como lo hace el cliente offline al sincronizar. */
-async function registrarVenta(items, idempotencyKey = randomUUID()) {
+/** Por defecto se cobra en efectivo exacto; `pagos` permite probar QR y mixto. */
+async function registrarVenta(items, idempotencyKey = randomUUID(), pagos = null) {
   const total = Math.round(items.reduce((s, i) => s + i.cantidad * i.precioUnitario, 0) * 100) / 100;
   const { registrarVentaOffline } = await gql(`
-    mutation($k: String!, $items: [ItemVentaInput!]!, $total: Float!) {
-      registrarVentaOffline(idempotencyKey: $k, items: $items, total: $total) { id estado numeroTicket }
-    }`, { k: idempotencyKey, items, total });
+    mutation($k: String!, $items: [ItemVentaInput!]!, $total: Float!, $p: [PagoInput!]) {
+      registrarVentaOffline(idempotencyKey: $k, items: $items, total: $total, pagos: $p) { id estado numeroTicket formaPago cambio }
+    }`, { k: idempotencyKey, items, total, p: pagos ?? [{ medio: "EFECTIVO", monto: total }] });
   return registrarVentaOffline;
 }
 

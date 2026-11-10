@@ -22,6 +22,31 @@ type Venta {
   total: Float!
   items: [ItemVenta!]!
   recetaMedica: RecetaMedica
+  # EFECTIVO, QR, MIXTO (parte y parte) o NO_REGISTRADO (ventas antiguas).
+  formaPago: String!
+  pagos: [Pago!]!
+  # Cambio total devuelto al cliente (solo efectivo).
+  cambio: Float!
+}
+
+# Registro de cómo se cobró. No hay integración bancaria: el QR guarda la
+# referencia que muestra la app del cliente.
+type Pago {
+  medio: String!
+  monto: Float!
+  montoRecibido: Float
+  cambio: Float
+  referencia: String
+}
+
+input PagoInput {
+  # EFECTIVO o QR
+  medio: String!
+  monto: Float!
+  # Efectivo: lo que entregó el cliente (para calcular el cambio).
+  montoRecibido: Float
+  # QR: número de transacción o referencia.
+  referencia: String
 }
 
 type ItemVenta {
@@ -67,7 +92,64 @@ type Comprobante {
   totalLiteral: String!
   codigoControl: String!
   medicoMatricula: String
+  formaPago: String!
+  pagos: [Pago!]!
+  cambio: Float!
   leyenda: String!
+}
+
+# Cierre de caja de un día calendario (hora de Bolivia).
+type ResumenDia {
+  fecha: String!
+  zonaHoraria: String!
+  ventasConfirmadas: Int!
+  totalRecaudado: Float!
+  ticketPromedio: Float!
+  totalEfectivo: Float!
+  totalQr: Float!
+  totalSinFormaPago: Float!
+  efectivoRecibido: Float!
+  cambioEntregado: Float!
+  # Lo que debe haber en el cajón: efectivo recibido menos el cambio devuelto.
+  efectivoEnCaja: Float!
+  porFormaPago: [TotalPorForma!]!
+  movimientosQr: [MovimientoQr!]!
+  rechazadas: CantidadMonto!
+  compensadas: CantidadMonto!
+  enProceso: CantidadMonto!
+  productosMasVendidos: [ProductoVendido!]!
+  ventasPorHora: [VentasHora!]!
+}
+
+type TotalPorForma {
+  forma: String!
+  cantidad: Int!
+  total: Float!
+}
+
+type MovimientoQr {
+  numeroTicket: String!
+  referencia: String!
+  monto: Float!
+}
+
+type CantidadMonto {
+  cantidad: Int!
+  total: Float!
+}
+
+type ProductoVendido {
+  productoId: String!
+  producto: Producto!
+  descripcion: String!
+  cantidad: Int!
+  total: Float!
+}
+
+type VentasHora {
+  hora: Int!
+  cantidad: Int!
+  total: Float!
 }
 
 type EmisorComprobante {
@@ -91,6 +173,8 @@ type Query {
   reporteVentasSemanales(dias: Int): ReporteVentas!
   # Falla con un mensaje legible si la venta no está CONFIRMADA.
   comprobanteVenta(ventaId: ID!): Comprobante!
+  # Cierre de caja del día (AAAA-MM-DD; por defecto hoy en hora de Bolivia).
+  resumenDelDia(fecha: String): ResumenDia!
 }
 
 type Mutation {
@@ -100,6 +184,8 @@ type Mutation {
     total: Float!
     recetaUrl: String
     medicoMatricula: String
+    # Uno por medio; la suma debe ser igual al total.
+    pagos: [PagoInput!]
   ): Venta!
   confirmarVenta(ventaId: ID!): Venta!
   compensarVenta(ventaId: ID!, motivo: String!): Boolean!

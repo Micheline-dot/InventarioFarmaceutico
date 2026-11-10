@@ -6,6 +6,7 @@ use App\UseCases\CompensarVentaUseCase;
 use App\UseCases\ConfirmarVentaUseCase;
 use App\UseCases\ConsultarVentasUseCase;
 use App\UseCases\GenerarComprobanteUseCase;
+use App\UseCases\ResumenDelDiaUseCase;
 use App\UseCases\ObtenerReporteVentasUseCase;
 use App\UseCases\RegistrarVentaOfflineUseCase;
 use GraphQL\GraphQL;
@@ -28,7 +29,8 @@ class VentasGraphQLController
         private readonly CompensarVentaUseCase $compensarUC,
         private readonly ObtenerReporteVentasUseCase $reporteUC,
         private readonly ConsultarVentasUseCase $consultarUC,
-        private readonly ?GenerarComprobanteUseCase $comprobanteUC = null
+        private readonly ?GenerarComprobanteUseCase $comprobanteUC = null,
+        private readonly ?ResumenDelDiaUseCase $resumenUC = null
     ) {}
 
     public function handle(string $query, array $variables = [], ?string $operationName = null): array
@@ -96,6 +98,15 @@ class VentasGraphQLController
                 return $comprobante;
             },
 
+            'resumenDelDia' => function ($root, array $args) {
+                if ($this->resumenUC === null) {
+                    throw new \DomainException('El resumen del día no está disponible en este despliegue');
+                }
+                $r = $this->resumenUC->execute($args['fecha'] ?? null);
+                $r['productosMasVendidos'] = array_map(self::conReferenciaProducto(...), $r['productosMasVendidos']);
+                return $r;
+            },
+
             'reporteVentasSemanales' => function ($root, array $args) {
                 $reporte = $this->reporteUC->execute((int)($args['dias'] ?? 7))->toArray();
                 $reporte['productosMasVendidos'] = array_map(self::conReferenciaProducto(...), $reporte['productosMasVendidos']);
@@ -108,7 +119,8 @@ class VentasGraphQLController
                 itemsRaw: $args['items'],
                 total: (float)$args['total'],
                 recetaUrl: $args['recetaUrl'] ?? null,
-                medicoMatricula: $args['medicoMatricula'] ?? null
+                medicoMatricula: $args['medicoMatricula'] ?? null,
+                pagosRaw: $args['pagos'] ?? null
             )->toArray()),
 
             'confirmarVenta' => fn($root, array $args) =>

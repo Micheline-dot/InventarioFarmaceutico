@@ -101,6 +101,40 @@ function definir({ gateway, modelosUrl, fetchImpl = fetch }) {
       }
     },
     {
+      name: "caja_del_dia",
+      description: "Cierre de caja de un día calendario (hora de Bolivia): cuántas ventas hubo, total cobrado en efectivo y por QR, ventas mixtas, efectivo que debe haber en caja, cambio entregado, ventas rechazadas y productos más vendidos.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          fecha: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "AAAA-MM-DD; por defecto hoy" }
+        },
+        additionalProperties: false
+      },
+      async ejecutar({ fecha } = {}) {
+        const { resumenDelDia: r } = await gateway.consultar(`query($f: String) {
+          resumenDelDia(fecha: $f) {
+            fecha ventasConfirmadas totalRecaudado ticketPromedio totalEfectivo totalQr efectivoRecibido cambioEntregado efectivoEnCaja
+            porFormaPago { forma cantidad total }
+            rechazadas { cantidad total } compensadas { cantidad total } enProceso { cantidad total }
+            productosMasVendidos { descripcion cantidad total producto { nombreComercial } }
+          }
+        }`, { f: fecha ?? null });
+        return {
+          fecha: r.fecha,
+          ventas: r.ventasConfirmadas,
+          totalCobrado: r.totalRecaudado,
+          ticketPromedio: r.ticketPromedio,
+          efectivo: r.totalEfectivo,
+          qr: r.totalQr,
+          efectivoEnCaja: r.efectivoEnCaja,
+          cambioEntregado: r.cambioEntregado,
+          porFormaPago: r.porFormaPago.filter(f => f.cantidad > 0),
+          noCobradas: { rechazadas: r.rechazadas, compensadas: r.compensadas, enProceso: r.enProceso },
+          productosTop: r.productosMasVendidos.slice(0, 5).map(p => ({ nombre: p.producto?.nombreComercial ?? p.descripcion, unidades: p.cantidad, monto: p.total }))
+        };
+      }
+    },
+    {
       name: "reporte_ventas_semanales",
       description: "Consolidado de ventas confirmadas: total facturado, transacciones, ticket promedio, productos más vendidos y alertas de stock.",
       inputSchema: {

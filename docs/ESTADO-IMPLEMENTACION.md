@@ -64,6 +64,13 @@
 - **Pantalla de Compras** (shell → pestaña 🛒 Compras): órdenes por estado, cambio de proveedor y aprobación de borradores, recepción con formulario de lotes, proveedores y estado del Circuit Breaker.
 - El gateway propaga los mensajes de las reglas de negocio de los subgrafos (`include_subgraph_errors`), en lugar de "Subgraph errors redacted".
 
+### Cobro y caja del día
+- **Forma de pago** (sin integración bancaria): cada venta registra sus pagos — EFECTIVO (con lo recibido y el cambio), QR (con la referencia de la transacción) o MIXTO (parte y parte). El servidor valida que la suma sea exactamente el total, que el efectivo alcance y que el QR tenga referencia. Funciona offline: los pagos viajan en la cola junto con la venta.
+- **Caja del día** (`resumenDelDia(fecha)`): día calendario en hora de Bolivia (no "últimas 24 h"); ventas confirmadas, total por efectivo y por QR, ventas por forma de pago, efectivo recibido, cambio entregado y lo que debe haber en caja; rechazadas, compensadas y en proceso aparte; ventas por hora; más vendidos y referencias QR para conciliar.
+- POS: ventana de cobro con montos sugeridos y cálculo de cambio; pestaña 📊 Caja; forma de pago en la lista, el detalle y el comprobante. Móvil: cobro en efectivo o QR.
+- Agente: herramienta MCP `caja_del_dia` («¿cuánto se vendió hoy en QR?», «cierre de caja de ayer»).
+- Las ventas anteriores a esta función figuran como «sin forma de pago registrada».
+
 ### Frontends y móvil
 - POS: catálogo real, receta médica, outbox en IndexedDB, sincronización automática, seguimiento de la saga; degrada sin IndexedDB.
 - Shell: carga los tres remotos por Module Federation con límites de error explícitos.
@@ -84,13 +91,13 @@
 | Inventario: 43 tests + ArchUnit | ✅ | ✅ |
 | Inventario: 3 tests con PostgreSQL real (mapeo JPA, rollback, concurrencia) | ⏭️ se omiten (sin Docker) | ✅ |
 | Compras: 51 tests + dependency-cruiser (0 violaciones) | ✅ | ✅ |
-| POS: 11 tests (búsqueda, paginación 5 × 5, Circuit Breaker de sincronización) | ✅ | — |
-| Ventas: 36 tests + Deptrac (0 violaciones) | ✅ | ✅ |
+| POS: 15 tests (búsqueda, paginación 5 × 5, cobro, Circuit Breaker de sincronización) | ✅ | — |
+| Ventas: 47 tests + Deptrac (0 violaciones) | ✅ | ✅ |
 | MCP 17 tests · models-service 17 tests | ✅ | ✅ |
 | Supergrafo compone y contratos sincronizados | ✅ | ✅ |
 | Builds de los 4 frontends · typecheck Angular y móvil | ✅ | — |
 | Shell monta los 3 remotos (jsdom contra los dev servers) | ✅ | — |
-| e2e contra el stack (28 pruebas: saga, idempotencia, federación, tolerancia, compras y recepción, comprobante, ADM, IA) | ✅ (Docker en WSL) | ✅ |
+| e2e contra el stack (33 pruebas: saga, idempotencia, federación, tolerancia, cobro y caja del día, compras y recepción, comprobante, ADM, IA) | ✅ (Docker en WSL) | ✅ |
 
 El stack corre localmente con Docker Engine dentro de WSL (`docker compose -f infra/docker-compose.yml up -d --wait` y luego `npm run test:e2e`). Es el ensayo recomendado antes de la defensa.
 

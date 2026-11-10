@@ -8,6 +8,7 @@ use App\Domain\Exceptions\VentaNoEncontradaException;
 use App\Domain\Repositories\VentaRepositoryInterface;
 use App\Domain\Services\NumeroALetras;
 use App\Presenters\ComprobanteDTO;
+use App\Presenters\VentaPresenter;
 
 /**
  * Genera el comprobante de una venta CONFIRMADA (plan de acción, Nivel 1).
@@ -70,6 +71,9 @@ class GenerarComprobanteUseCase
             totalLiteral: 'SON: ' . NumeroALetras::importe($total),
             codigoControl: self::codigoControl($venta->getId(), $total, $fecha),
             medicoMatricula: $venta->getRecetaMedica()?->getMedicoMatricula(),
+            formaPago: $venta->getFormaPago()->value,
+            pagos: VentaPresenter::pagos($venta->getPagos()),
+            cambio: $venta->getCambio(),
             leyenda: 'Comprobante académico generado por el sistema — sin validez fiscal.'
         );
     }

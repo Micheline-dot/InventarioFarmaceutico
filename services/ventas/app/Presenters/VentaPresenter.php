@@ -4,6 +4,7 @@ namespace App\Presenters;
 
 use App\Domain\Entities\Venta;
 use App\Domain\Entities\ItemVenta;
+use App\Domain\Entities\Pago;
 
 class VentaPresenter
 {
@@ -37,8 +38,23 @@ class VentaPresenter
             total: $venta->getTotal(),
             items: $itemsDto,
             recetaMedica: $recetaDto,
-            motivo: $venta->getMotivo()
+            motivo: $venta->getMotivo(),
+            formaPago: $venta->getFormaPago()->value,
+            pagos: self::pagos($venta->getPagos()),
+            cambio: $venta->getCambio()
         );
+    }
+
+    /** @param Pago[] $pagos */
+    public static function pagos(array $pagos): array
+    {
+        return array_map(fn(Pago $p) => [
+            'medio' => $p->medio->value,
+            'monto' => $p->monto,
+            'montoRecibido' => $p->montoRecibido,
+            'cambio' => $p->medio->value === 'EFECTIVO' ? $p->cambio() : null,
+            'referencia' => $p->referencia,
+        ], $pagos);
     }
 
     /**

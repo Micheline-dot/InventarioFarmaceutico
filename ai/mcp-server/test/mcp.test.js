@@ -184,6 +184,9 @@ describe("Agente en lenguaje natural", () => {
     assert.equal(interpretarPorReglas("productos bajo el mínimo").herramienta, "productos_bajo_stock_minimo");
     assert.equal(interpretarPorReglas("pronóstico de demanda de ibuprofeno").herramienta, "pronosticar_demanda");
     assert.equal(interpretarPorReglas("órdenes de compra del mes").herramienta, "listar_ordenes_compra_recientes");
+    assert.deepEqual(interpretarPorReglas("¿cuánto se vendió hoy en efectivo y por QR?"), { herramienta: "caja_del_dia", argumentos: {} });
+    assert.equal(interpretarPorReglas("cierre de caja de ayer").herramienta, "caja_del_dia");
+    assert.match(interpretarPorReglas("cierre de caja de ayer").argumentos.fecha, /^\d{4}-\d{2}-\d{2}$/);
     assert.equal(interpretarPorReglas("hola"), null);
   });
 

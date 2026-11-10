@@ -26,24 +26,38 @@ export const CATALOGO = `{ productos { id codigoBarras nombreComercial principio
 export const COMPROBANTE = `query($id: ID!) {
   comprobanteVenta(ventaId: $id) {
     numero numeroTicket fechaEmision subtotalSinIva iva total totalLiteral codigoControl medicoMatricula leyenda
+    formaPago cambio pagos { medio monto montoRecibido referencia }
     emisor { razonSocial nit direccion }
     items { productoId descripcion cantidad precioUnitario subtotal producto { nombreComercial } }
   }
 }`;
 
-export const VENTAS_RECIENTES = `{ ventas { id numeroTicket fechaEmision estado total items { cantidad } } }`;
+export const VENTAS_RECIENTES = `{ ventas { id numeroTicket fechaEmision estado total formaPago items { cantidad } } }`;
 
 export const DETALLE_VENTA = `query($id: ID!) {
   venta(id: $id) {
     id numeroTicket fechaEmision estado motivo total
     items { productoId descripcion cantidad precioUnitario subtotal producto { nombreComercial concentracion } }
     recetaMedica { requerida medicoMatricula }
+    formaPago cambio pagos { medio monto montoRecibido cambio referencia }
   }
   sagaVenta(ventaId: $id) { estado historial { paso resultado detalle fecha } ordenReposicion { id estado } }
 }`;
 
-export const REGISTRAR_VENTA = `mutation($k: String!, $items: [ItemVentaInput!]!, $total: Float!, $m: String) {
-  registrarVentaOffline(idempotencyKey: $k, items: $items, total: $total, medicoMatricula: $m) { id numeroTicket estado }
+export const REGISTRAR_VENTA = `mutation($k: String!, $items: [ItemVentaInput!]!, $total: Float!, $m: String, $p: [PagoInput!]) {
+  registrarVentaOffline(idempotencyKey: $k, items: $items, total: $total, medicoMatricula: $m, pagos: $p) { id numeroTicket estado formaPago cambio }
+}`;
+
+export const RESUMEN_DIA = `query($f: String) {
+  resumenDelDia(fecha: $f) {
+    fecha ventasConfirmadas totalRecaudado ticketPromedio totalEfectivo totalQr totalSinFormaPago
+    efectivoRecibido cambioEntregado efectivoEnCaja
+    porFormaPago { forma cantidad total }
+    movimientosQr { numeroTicket referencia monto }
+    rechazadas { cantidad total } compensadas { cantidad total } enProceso { cantidad total }
+    productosMasVendidos { productoId descripcion cantidad total producto { nombreComercial } }
+    ventasPorHora { hora cantidad total }
+  }
 }`;
 
 export const ESTADO_SAGA = `query($id: ID!) {

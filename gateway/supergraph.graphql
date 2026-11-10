@@ -31,6 +31,13 @@ input ActualizarProductoInput
   requiereReceta: Boolean
 }
 
+type CantidadMonto
+  @join__type(graph: VENTAS)
+{
+  cantidad: Int!
+  total: Float!
+}
+
 type Comprobante
   @join__type(graph: VENTAS)
 {
@@ -46,6 +53,9 @@ type Comprobante
   totalLiteral: String!
   codigoControl: String!
   medicoMatricula: String
+  formaPago: String!
+  pagos: [Pago!]!
+  cambio: Float!
   leyenda: String!
 }
 
@@ -189,6 +199,14 @@ input LoteRecibidoInput
   cantidad: Int!
 }
 
+type MovimientoQr
+  @join__type(graph: VENTAS)
+{
+  numeroTicket: String!
+  referencia: String!
+  monto: Float!
+}
+
 type Mutation
   @join__type(graph: COMPRAS)
   @join__type(graph: INVENTARIO)
@@ -210,7 +228,7 @@ type Mutation
   actualizarProducto(input: ActualizarProductoInput!): Producto! @join__field(graph: INVENTARIO)
   eliminarProducto(id: ID!): Boolean! @join__field(graph: INVENTARIO)
   registrarLote(input: RegistrarLoteInput!): Lote! @join__field(graph: INVENTARIO)
-  registrarVentaOffline(idempotencyKey: String!, items: [ItemVentaInput!]!, total: Float!, recetaUrl: String, medicoMatricula: String): Venta! @join__field(graph: VENTAS)
+  registrarVentaOffline(idempotencyKey: String!, items: [ItemVentaInput!]!, total: Float!, recetaUrl: String, medicoMatricula: String, pagos: [PagoInput!]): Venta! @join__field(graph: VENTAS)
   confirmarVenta(ventaId: ID!): Venta! @join__field(graph: VENTAS)
   compensarVenta(ventaId: ID!, motivo: String!): Boolean! @join__field(graph: VENTAS)
 }
@@ -231,6 +249,25 @@ type OrdenDeCompra
   fechaRecepcion: String
   lotesRecibidos: [LoteRecibido!]!
   detalles: [DetalleOrden!]!
+}
+
+type Pago
+  @join__type(graph: VENTAS)
+{
+  medio: String!
+  monto: Float!
+  montoRecibido: Float
+  cambio: Float
+  referencia: String
+}
+
+input PagoInput
+  @join__type(graph: VENTAS)
+{
+  medio: String!
+  monto: Float!
+  montoRecibido: Float
+  referencia: String
 }
 
 type PasoSaga
@@ -257,6 +294,16 @@ type Producto
   requiereReceta: Boolean! @join__field(graph: INVENTARIO)
   bajoStockMinimo: Boolean! @join__field(graph: INVENTARIO)
   lotes: [Lote!]! @join__field(graph: INVENTARIO)
+}
+
+type ProductoVendido
+  @join__type(graph: VENTAS)
+{
+  productoId: String!
+  producto: Producto!
+  descripcion: String!
+  cantidad: Int!
+  total: Float!
 }
 
 type Proveedor
@@ -306,6 +353,7 @@ type Query
   venta(id: ID!): Venta @join__field(graph: VENTAS)
   reporteVentasSemanales(dias: Int): ReporteVentas! @join__field(graph: VENTAS)
   comprobanteVenta(ventaId: ID!): Comprobante! @join__field(graph: VENTAS)
+  resumenDelDia(fecha: String): ResumenDia! @join__field(graph: VENTAS)
 }
 
 type RecetaMedica
@@ -352,6 +400,29 @@ type ResultadoAprobacion
   error: String
 }
 
+type ResumenDia
+  @join__type(graph: VENTAS)
+{
+  fecha: String!
+  zonaHoraria: String!
+  ventasConfirmadas: Int!
+  totalRecaudado: Float!
+  ticketPromedio: Float!
+  totalEfectivo: Float!
+  totalQr: Float!
+  totalSinFormaPago: Float!
+  efectivoRecibido: Float!
+  cambioEntregado: Float!
+  efectivoEnCaja: Float!
+  porFormaPago: [TotalPorForma!]!
+  movimientosQr: [MovimientoQr!]!
+  rechazadas: CantidadMonto!
+  compensadas: CantidadMonto!
+  enProceso: CantidadMonto!
+  productosMasVendidos: [ProductoVendido!]!
+  ventasPorHora: [VentasHora!]!
+}
+
 type SagaVenta
   @join__type(graph: COMPRAS)
 {
@@ -363,6 +434,14 @@ type SagaVenta
   historial: [PasoSaga!]!
   creadaEn: String!
   actualizadaEn: String!
+}
+
+type TotalPorForma
+  @join__type(graph: VENTAS)
+{
+  forma: String!
+  cantidad: Int!
+  total: Float!
 }
 
 type Venta
@@ -377,4 +456,15 @@ type Venta
   total: Float!
   items: [ItemVenta!]!
   recetaMedica: RecetaMedica
+  formaPago: String!
+  pagos: [Pago!]!
+  cambio: Float!
+}
+
+type VentasHora
+  @join__type(graph: VENTAS)
+{
+  hora: Int!
+  cantidad: Int!
+  total: Float!
 }

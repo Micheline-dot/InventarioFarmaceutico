@@ -44,6 +44,25 @@ function Resultado({ herramienta, datos }) {
           )}
         </>
       );
+    case "caja_del_dia":
+      return (
+        <>
+          <h3>Caja del día {datos.fecha}</h3>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, marginBottom: 12 }}>
+            <div style={tarjeta}><small>Ventas</small><div style={{ fontSize: 22, fontWeight: "bold" }}>{datos.ventas}</div></div>
+            <div style={tarjeta}><small>Total cobrado</small><div style={{ fontSize: 22, fontWeight: "bold", color: "#2e7d32" }}>Bs {datos.totalCobrado.toFixed(2)}</div></div>
+            <div style={tarjeta}><small>💵 Efectivo</small><div style={{ fontSize: 22, fontWeight: "bold" }}>Bs {datos.efectivo.toFixed(2)}</div></div>
+            <div style={tarjeta}><small>📱 QR</small><div style={{ fontSize: 22, fontWeight: "bold" }}>Bs {datos.qr.toFixed(2)}</div></div>
+            <div style={tarjeta}><small>Debe haber en caja</small><div style={{ fontSize: 22, fontWeight: "bold" }}>Bs {datos.efectivoEnCaja.toFixed(2)}</div></div>
+          </div>
+          <h4>Por forma de pago</h4>
+          <Tabla filas={datos.porFormaPago} columnas={[["forma", "Forma"], ["cantidad", "Ventas"], [(f) => `Bs ${f.total.toFixed(2)}`, "Total"]]} />
+          {datos.productosTop.length > 0 && (
+            <><h4>Más vendidos</h4>
+              <Tabla filas={datos.productosTop} columnas={[["nombre", "Producto"], ["unidades", "Unidades"], [(f) => `Bs ${f.monto.toFixed(2)}`, "Monto"]]} /></>
+          )}
+        </>
+      );
     case "consultar_stock_medicamento":
       if (!datos.encontrado) return <p>No se encontró «{datos.consulta}». ¿Quiso decir: {datos.sugerencias.join(", ")}?</p>;
       return datos.resultados.map((p) => (

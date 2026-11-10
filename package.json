@@ -20,6 +20,7 @@
     "test:idempotency": "node --test --test-concurrency=1 tests/e2e/idempotencia.e2e.test.js",
     "test:tolerancia": "node --test --test-concurrency=1 tests/e2e/tolerancia.e2e.test.js",
     "test:compras-e2e": "node --test --test-concurrency=1 tests/e2e/compras.e2e.test.js",
+    "test:cobro": "node --test --test-concurrency=1 tests/e2e/cobro.e2e.test.js",
     "test:adm-productos": "node --test --test-concurrency=1 tests/e2e/adm-productos.e2e.test.js",
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",
     "infra:build": "docker compose -f infra/docker-compose.yml build",

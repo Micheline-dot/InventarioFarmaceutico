@@ -71,6 +71,32 @@ export const ESTILOS_POS = `
 .pos-estado { display:inline-block; padding:3px 10px; border-radius:999px; color:#fff; font-size:12px; font-weight:700; }
 `;
 
+export const ESTILOS_COBRO = `
+.pos-medios { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:14px 0; }
+.pos-medios button { display:flex; flex-direction:column; align-items:center; gap:4px; padding:12px 6px; border:2px solid #e5e7eb;
+  border-radius:12px; background:#fff; cursor:pointer; font-weight:700; font-size:14px; }
+.pos-medios button.activo { border-color:var(--verde); background:#f0fdf4; color:#14532d; }
+.pos-campo { display:flex; flex-direction:column; gap:4px; font-size:13px; color:#4b5563; margin-top:10px; }
+.pos-campo input { padding:10px 12px; font-size:18px; border:1px solid #cbd5e1; border-radius:8px; }
+.pos-sugeridos { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+.pos-sugeridos button { padding:6px 10px; border:1px solid #cbd5e1; background:#f8fafc; border-radius:8px; cursor:pointer; font-weight:600; }
+.pos-cambio { display:flex; justify-content:space-between; align-items:baseline; margin-top:14px; padding:10px 12px; background:#f0fdf4;
+  border-radius:10px; font-size:15px; }
+.pos-cambio strong { font-size:24px; color:var(--verde); }
+.pos-kpis { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.pos-kpis div { background:#f8fafc; border-radius:10px; padding:8px 10px; display:flex; flex-direction:column; }
+.pos-kpis small { color:#6b7280; font-size:12px; } .pos-kpis strong { font-size:18px; }
+.pos-caja { margin-top:10px; border:1px dashed #cbd5e1; border-radius:10px; padding:8px 10px; font-size:13.5px; }
+.pos-caja div { display:flex; justify-content:space-between; padding:2px 0; }
+.pos-caja .total { font-weight:800; font-size:15px; border-top:1px solid #e5e7eb; margin-top:4px; padding-top:6px; }
+.pos-titulo { margin:14px 0 6px; font-size:13px; color:#374151; }
+.pos-renglon { display:grid; grid-template-columns:1fr auto auto; gap:10px; font-size:13px; padding:3px 0; border-bottom:1px solid #f1f5f9; }
+.pos-horas { display:flex; align-items:flex-end; gap:4px; height:90px; padding-top:6px; }
+.pos-horas > div { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; }
+.pos-horas .barra { width:100%; background:var(--azul); border-radius:4px 4px 0 0; min-height:4px; }
+.pos-horas small { font-size:10px; color:#6b7280; }
+`;
+
 export const COLOR_ESTADO = { SINCRONIZANDO: "#1565c0", CONFIRMADA: "#2e7d32", COMPENSADA: "#ef6c00", RECHAZADA: "#c62828" };
 
 /** Color estable por producto para la tarjeta sin foto. */

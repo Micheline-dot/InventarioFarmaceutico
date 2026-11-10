@@ -5,7 +5,10 @@ import { gql, ErrorDeRed, CATALOGO, REGISTRAR_VENTA, ESTADO_SAGA, VENTAS_RECIENT
 import { crearCircuitoSincronizacion } from "./circuitoSincronizacion.mjs";
 import { filtrarCatalogo, paginar, stockVendible } from "./catalogo.mjs";
 import { cargarImagenes, eliminarImagen, guardarImagen, prepararImagen } from "./imagenesProducto";
-import { ESTILOS_POS, COLOR_ESTADO, dinero } from "./estilos";
+import { ESTILOS_POS, ESTILOS_COBRO, COLOR_ESTADO, dinero } from "./estilos";
+import { ICONO_FORMA, NOMBRE_FORMA } from "./cobro.mjs";
+import VentanaCobro from "./components/VentanaCobro";
+import CajaDelDia from "./components/CajaDelDia";
 import TarjetaProducto, { FotoProducto } from "./components/TarjetaProducto";
 import DetalleVenta from "./components/DetalleVenta";
 
@@ -35,6 +38,8 @@ export default function PosApp() {
   const [pestana, setPestana] = useState("ticket");
   const [ventaAbierta, setVentaAbierta] = useState(null);
   const [mensaje, setMensaje] = useState(null);
+  const [cobrando, setCobrando] = useState(false);
+  const [versionCaja, setVersionCaja] = useState(0);
   const [online, setOnline] = useState(navigator.onLine);
   const sincronizando = useRef(false);
   const circuito = useRef(crearCircuitoSincronizacion());
@@ -86,7 +91,7 @@ export default function PosApp() {
       for (const v of await obtenerVentasPendientes()) {
         try {
           const { registrarVentaOffline: r } = await gql(REGISTRAR_VENTA, {
-            k: v.idempotencyKey, items: v.items, total: v.total, m: v.medicoMatricula || null
+            k: v.idempotencyKey, items: v.items, total: v.total, m: v.medicoMatricula || null, p: v.pagos ?? null
           });
           c.registrarExito();
           await eliminarVentaSincronizada(v.idempotencyKey);
@@ -147,7 +152,7 @@ export default function PosApp() {
         try {
           const { venta, sagaVenta } = await gql(ESTADO_SAGA, { id: s.id });
           setSeguimiento((lista) => lista.map((x) => x.id === s.id ? { ...x, estado: venta.estado, motivo: venta.motivo, pasos: sagaVenta?.historial } : x));
-          if (FINALES.includes(venta.estado)) { cargarCatalogo(); cargarVentas(); }
+          if (FINALES.includes(venta.estado)) { cargarCatalogo(); cargarVentas(); setVersionCaja((n) => n + 1); }
         } catch { /* se reintenta en el próximo ciclo */ }
       }
     }, 1000);
@@ -201,20 +206,29 @@ export default function PosApp() {
   const unidades = carrito.reduce((s, it) => s + it.cantidad, 0);
   const exigeReceta = carrito.some((it) => it.requiereReceta);
 
-  const cobrar = async () => {
+  /** Abre la ventana de cobro (efectivo, QR o mixto) tras validar el ticket. */
+  const cobrar = () => {
     if (carrito.length === 0) return;
     if (exigeReceta && !matricula.trim()) {
       setMensaje({ tipo: "error", texto: "Hay medicamentos con receta: ingrese la matrícula del médico." });
       return;
     }
+    setCobrando(true);
+  };
+
+  /** Cobro confirmado: la venta viaja con sus pagos (también offline). */
+  const registrarCobro = async ({ pagos, cambio }) => {
+    setCobrando(false);
     const venta = {
       idempotencyKey: uuidv4(),
       fecha: new Date().toISOString(),
       items: carrito.map(({ productoId, descripcion, cantidad, precioUnitario }) =>
         ({ productoId, descripcion, cantidad: Number(cantidad), precioUnitario: Number(precioUnitario) })),
       total,
-      medicoMatricula: exigeReceta ? matricula.trim() : null
+      medicoMatricula: exigeReceta ? matricula.trim() : null,
+      pagos
     };
+    const textoCambio = cambio > 0 ? ` Cambio: ${dinero(cambio)}.` : "";
     setCarrito([]);
     setMatricula("");
     campoBusqueda.current?.focus();
@@ -223,10 +237,10 @@ export default function PosApp() {
       // Sin IndexedDB no hay cola local: se envía directamente y, si falla, se avisa.
       try {
         const { registrarVentaOffline: r } = await gql(REGISTRAR_VENTA, {
-          k: venta.idempotencyKey, items: venta.items, total: venta.total, m: venta.medicoMatricula
+          k: venta.idempotencyKey, items: venta.items, total: venta.total, m: venta.medicoMatricula, p: venta.pagos
         });
         setSeguimiento((s) => [{ id: r.id, ticket: r.numeroTicket, total: venta.total, estado: r.estado }, ...s]);
-        setMensaje({ tipo: "ok", texto: "Venta enviada (este navegador no permite la cola offline)." });
+        setMensaje({ tipo: "ok", texto: `Venta enviada (este navegador no permite la cola offline).${textoCambio}` });
       } catch (e) {
         setMensaje({ tipo: "error", texto: `No se pudo registrar la venta y este navegador no tiene cola offline: ${e.message}` });
       }
@@ -234,7 +248,7 @@ export default function PosApp() {
     }
 
     await encolarVentaOffline(venta);
-    setMensaje({ tipo: "ok", texto: `Ticket guardado localmente (clave ${venta.idempotencyKey.slice(0, 8)}…).${online ? " Enviando…" : " Se enviará al recuperar la conexión."}` });
+    setMensaje({ tipo: "ok", texto: `Cobro registrado (${NOMBRE_FORMA[pagos.length > 1 ? "MIXTO" : pagos[0].medio]}).${textoCambio}${online ? " Enviando…" : " Se enviará al recuperar la conexión."}` });
     await refrescarPendientes();
     if (navigator.onLine) sincronizar();
   };
@@ -242,7 +256,7 @@ export default function PosApp() {
   // ── Vista ─────────────────────────────────────────────────────────────
   return (
     <div className="pos">
-      <style>{ESTILOS_POS}</style>
+      <style>{ESTILOS_POS + ESTILOS_COBRO}</style>
 
       <section>
         <div className="pos-busqueda">
@@ -280,6 +294,8 @@ export default function PosApp() {
             onClick={() => setPestana("ticket")}>🧾 Ticket{unidades ? ` (${unidades})` : ""}</button>
           <button type="button" role="tab" aria-selected={pestana === "ventas"} className={pestana === "ventas" ? "activa" : ""}
             onClick={() => { setPestana("ventas"); cargarVentas(); }}>📋 Ventas</button>
+          <button type="button" role="tab" aria-selected={pestana === "caja"} className={pestana === "caja" ? "activa" : ""}
+            onClick={() => { setPestana("caja"); setVersionCaja((n) => n + 1); }}>📊 Caja</button>
         </div>
 
         {pestana === "ticket" && (
@@ -312,7 +328,7 @@ export default function PosApp() {
             <div className="pos-total"><span>Total</span><span>{dinero(total)}</span></div>
             <div style={{ display: "flex", gap: 8 }}>
               <button type="button" className="pos-boton" style={{ flex: 1, background: "var(--verde)" }} onClick={cobrar} disabled={carrito.length === 0}>
-                Cobrar
+                Cobrar {total > 0 ? dinero(total) : ""}
               </button>
               <button type="button" className="pos-boton" style={{ background: "var(--azul)" }} onClick={() => sincronizar(true)}
                 title="Fuerza un intento aunque el circuito esté abierto">
@@ -348,6 +364,8 @@ export default function PosApp() {
           </>
         )}
 
+        {pestana === "caja" && <CajaDelDia refrescar={versionCaja} />}
+
         {pestana === "ventas" && (
           <>
             {ventas.length === 0 && <p className="pos-sub">No hay ventas registradas (o el servidor no responde).</p>}
@@ -359,7 +377,7 @@ export default function PosApp() {
                 </div>
                 <div className="pos-sub">
                   {new Date(v.fechaEmision).toLocaleString("es-BO", { dateStyle: "short", timeStyle: "short" })} ·{" "}
-                  {v.items.reduce((s, i) => s + i.cantidad, 0)} u. · <span style={{ color: COLOR_ESTADO[v.estado] }}>{v.estado}</span>
+                  {v.items.reduce((s, i) => s + i.cantidad, 0)} u. · <span title={NOMBRE_FORMA[v.formaPago]}>{ICONO_FORMA[v.formaPago]}</span> · <span style={{ color: COLOR_ESTADO[v.estado] }}>{v.estado}</span>
                 </div>
               </button>
             ))}
@@ -367,6 +385,7 @@ export default function PosApp() {
         )}
       </aside>
 
+      {cobrando && <VentanaCobro total={total} onConfirmar={registrarCobro} onCancelar={() => setCobrando(false)} />}
       {ventaAbierta && <DetalleVenta ventaId={ventaAbierta} imagenes={imagenes} onCerrar={() => setVentaAbierta(null)} />}
     </div>
   );

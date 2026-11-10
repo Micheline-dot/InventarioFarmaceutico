@@ -23,7 +23,7 @@ El cajero registra una venta de medicamentos en el punto de venta web (o en la a
 | --- | --- |
 | 1. Busca el medicamento por nombre, principio activo, código de barras o N° de lote, o lo escanea. | 2. El POS filtra el catálogo (cuadrícula 5 × 5) y muestra foto, stock vendible (solo lotes no vencidos) y el lote que coincide. |
 | 3. Toca el producto (o presiona Enter) y ajusta la cantidad. | 4. El POS lo agrega al ticket sin superar el stock vendible y recalcula el total. Si el producto requiere receta, pide la matrícula del médico. |
-| 5. Presiona **Cobrar**. | 6. El POS genera una `idempotencyKey` (UUID v4), guarda la venta en la cola offline (IndexedDB) y emite el ticket provisional. |
+| 5. Presiona **Cobrar** y elige cómo paga el cliente: **efectivo** (monto recibido), **QR** (referencia de la transacción) o **mixto** (parte por QR y parte en efectivo). | 6. El POS valida que el cobro cuadre con el total, muestra el cambio, genera una `idempotencyKey` (UUID v4), guarda la venta con sus pagos en la cola offline (IndexedDB) y emite el ticket provisional. |
 | | 7. El sincronizador envía la venta al gateway (`registrarVentaOffline`) con su `idempotencyKey`. Si no hay red, la venta espera en la cola (FA-4). |
 | | 8. **Ventas** valida la venta (recalcula el total en el servidor), la guarda en MongoDB en estado `SINCRONIZANDO` con el evento `venta.iniciada` en su outbox embebido (una sola escritura atómica) y responde con el número de ticket. El POS la saca de la cola. |
 | | 9. El worker de Ventas publica `venta.iniciada` en RabbitMQ y marca el evento como publicado. |
@@ -47,6 +47,8 @@ El cajero registra una venta de medicamentos en el punto de venta web (o en la a
 - **RN-2:** un medicamento con receta exige la matrícula del médico.
 - **RN-3:** el servidor recalcula el total; no confía en el que envía el cliente.
 - **RN-4:** una venta compensada o rechazada nunca pasa a confirmada.
+- **RN-5:** la suma de los pagos es exactamente el total; el efectivo recibido cubre su parte; un pago QR lleva su referencia. No hay integración bancaria: el sistema solo registra cómo se cobró.
+- **RN-6:** la caja del día cuenta solo las ventas CONFIRMADAS del día calendario (hora de Bolivia).
 
 ## Trazabilidad a código y pruebas
 

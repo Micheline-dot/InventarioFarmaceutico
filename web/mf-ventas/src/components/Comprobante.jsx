@@ -74,6 +74,19 @@ export default function Comprobante({ ventaId, onVolver }) {
           </table>
           <div style={{ marginTop: 6 }}>{c.totalLiteral}</div>
           <hr />
+          <div>Forma de pago: <strong>{{ EFECTIVO: "EFECTIVO", QR: "QR", MIXTO: "MIXTO (EFECTIVO + QR)", NO_REGISTRADO: "NO REGISTRADA" }[c.formaPago]}</strong></div>
+          <table>
+            <tbody>
+              {c.pagos.map((p, i) => (
+                <tr key={i}>
+                  <td>{p.medio === "QR" ? `QR ref. ${p.referencia}` : `Efectivo (recibido ${dinero(p.montoRecibido)})`}</td>
+                  <td className="r">{dinero(p.monto)}</td>
+                </tr>
+              ))}
+              {c.cambio > 0 && <tr><td>Cambio</td><td className="r">{dinero(c.cambio)}</td></tr>}
+            </tbody>
+          </table>
+          <hr />
           <div>Código de control: <strong>{c.codigoControl}</strong></div>
           <div className="c" style={{ marginTop: 8, fontSize: 11 }}>{c.leyenda}</div>
         </div>

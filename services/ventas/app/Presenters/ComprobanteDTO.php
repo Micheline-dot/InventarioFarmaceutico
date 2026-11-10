@@ -17,6 +17,9 @@ class ComprobanteDTO
         public readonly string $totalLiteral,
         public readonly string $codigoControl,
         public readonly ?string $medicoMatricula,
+        public readonly string $formaPago,
+        public readonly array $pagos,
+        public readonly float $cambio,
         public readonly string $leyenda
     ) {}
 

@@ -4,7 +4,7 @@ import { v4 as uuidv4 } from "uuid";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Button, FlatList, SafeAreaView, StyleSheet, Text, TextInput, View } from "react-native";
 import { CameraView, useCameraPermissions } from "expo-camera";
-import { obtenerCatalogo, ItemVenta, ProductoCatalogo } from "./src/services/api";
+import { obtenerCatalogo, ItemVenta, Pago, ProductoCatalogo } from "./src/services/api";
 import { OfflineQueueService } from "./src/services/OfflineQueueService";
 import { TFLiteVisionService } from "./src/services/TFLiteVisionService";
 
@@ -25,6 +25,9 @@ export default function App() {
   const [matricula, setMatricula] = useState("");
   const [pendientes, setPendientes] = useState(0);
   const [estado, setEstado] = useState("");
+  const [medio, setMedio] = useState<"EFECTIVO" | "QR">("EFECTIVO");
+  const [recibido, setRecibido] = useState("");
+  const [referencia, setReferencia] = useState("");
 
   const sincronizar = useCallback(async () => {
     try {
@@ -78,7 +81,25 @@ export default function App() {
       Alert.alert("Receta requerida", "Ingrese la matrícula del médico.");
       return;
     }
+    // Cobro sin integración bancaria: efectivo (con cambio) o QR (con referencia).
+    let pagos: Pago[];
+    if (medio === "EFECTIVO") {
+      const rec = recibido.trim() === "" ? total : Number(recibido);
+      if (!(rec >= total)) {
+        Alert.alert("Efectivo insuficiente", `Faltan $${(total - rec).toFixed(2)}.`);
+        return;
+      }
+      pagos = [{ medio: "EFECTIVO", monto: total, montoRecibido: rec }];
+      if (rec > total) Alert.alert("Cambio", `Entregar $${(rec - total).toFixed(2)}`);
+    } else {
+      if (referencia.trim().length < 4) {
+        Alert.alert("Referencia QR", "Ingrese el número de transacción del QR (mínimo 4 caracteres).");
+        return;
+      }
+      pagos = [{ medio: "QR", monto: total, referencia: referencia.trim() }];
+    }
     await cola.encolar({
+      pagos,
       idempotencyKey: uuidv4(),
       items: ticket.map(({ productoId, descripcion, cantidad, precioUnitario }) => ({ productoId, descripcion, cantidad, precioUnitario })),
       total,
@@ -86,6 +107,8 @@ export default function App() {
     });
     setTicket([]);
     setMatricula("");
+    setRecibido("");
+    setReferencia("");
     setPendientes((await cola.pendientes()).length);
     await sincronizar();
   };
@@ -118,6 +141,13 @@ export default function App() {
       />
       {exigeReceta && <TextInput style={estilos.input} placeholder="Matrícula del médico" value={matricula} onChangeText={setMatricula} />}
       <Text style={estilos.total}>Total: ${total.toFixed(2)}</Text>
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <Button title={medio === "EFECTIVO" ? "● Efectivo" : "Efectivo"} onPress={() => setMedio("EFECTIVO")} />
+        <Button title={medio === "QR" ? "● QR" : "QR"} onPress={() => setMedio("QR")} />
+      </View>
+      {medio === "EFECTIVO"
+        ? <TextInput style={estilos.input} keyboardType="decimal-pad" placeholder="Efectivo recibido (vacío = exacto)" value={recibido} onChangeText={setRecibido} />
+        : <TextInput style={estilos.input} placeholder="Referencia de la transacción QR" value={referencia} onChangeText={setReferencia} />}
       <Button title="Cobrar" disabled={ticket.length === 0} onPress={cobrar} />
       <View style={{ height: 8 }} />
       <Button title={`Sincronizar (${pendientes})`} onPress={sincronizar} />

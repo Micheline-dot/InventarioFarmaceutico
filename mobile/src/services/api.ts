@@ -9,6 +9,8 @@ export const MODELOS_URL = process.env.EXPO_PUBLIC_MODELS_URL ?? "http://10.0.2.
 export class ErrorDeRed extends Error {}
 
 export interface ItemVenta { productoId: string; descripcion: string; cantidad: number; precioUnitario: number; }
+/** Cómo se cobró (sin integración bancaria): efectivo con lo recibido, o QR con su referencia. */
+export interface Pago { medio: "EFECTIVO" | "QR"; monto: number; montoRecibido?: number; referencia?: string; }
 export interface ProductoCatalogo {
   id: string; codigoBarras: string; nombreComercial: string; requiereReceta: boolean;
   lotes: Array<{ fechaVencimiento: string; stockDisponible: number }>;
@@ -39,13 +41,13 @@ export async function obtenerCatalogo(): Promise<ProductoCatalogo[]> {
 }
 
 export async function registrarVenta(
-  idempotencyKey: string, items: ItemVenta[], total: number, medicoMatricula: string | null
+  idempotencyKey: string, items: ItemVenta[], total: number, medicoMatricula: string | null, pagos: Pago[] | null = null
 ): Promise<{ id: string; numeroTicket: string; estado: string }> {
   const data = await gql<{ registrarVentaOffline: { id: string; numeroTicket: string; estado: string } }>(
-    `mutation($k: String!, $items: [ItemVentaInput!]!, $total: Float!, $m: String) {
-       registrarVentaOffline(idempotencyKey: $k, items: $items, total: $total, medicoMatricula: $m) { id numeroTicket estado }
+    `mutation($k: String!, $items: [ItemVentaInput!]!, $total: Float!, $m: String, $p: [PagoInput!]) {
+       registrarVentaOffline(idempotencyKey: $k, items: $items, total: $total, medicoMatricula: $m, pagos: $p) { id numeroTicket estado }
      }`,
-    { k: idempotencyKey, items, total, m: medicoMatricula }
+    { k: idempotencyKey, items, total, m: medicoMatricula, p: pagos }
   );
   return data.registrarVentaOffline;
 }

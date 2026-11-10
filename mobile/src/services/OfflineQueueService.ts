@@ -1,5 +1,5 @@
 import * as SQLite from "expo-sqlite";
-import { registrarVenta, ErrorDeRed, ItemVenta } from "./api";
+import { registrarVenta, ErrorDeRed, ItemVenta, Pago } from "./api";
 
 /**
  * Cola offline de ventas sobre SQLite (CU-01).
@@ -17,6 +17,7 @@ export interface VentaPendiente {
   items: ItemVenta[];
   total: number;
   medicoMatricula: string | null;
+  pagos?: Pago[] | null;
   intentos: number;
   ultimoError: string | null;
   proximoIntento: number;
@@ -50,12 +51,12 @@ export class OfflineQueueService {
     return this.db;
   }
 
-  async encolar(venta: Pick<VentaPendiente, "idempotencyKey" | "items" | "total" | "medicoMatricula">): Promise<void> {
+  async encolar(venta: Pick<VentaPendiente, "idempotencyKey" | "items" | "total" | "medicoMatricula" | "pagos">): Promise<void> {
     const db = await this.conexion();
     await db.runAsync(
       "INSERT OR IGNORE INTO ventas_offline (idempotency_key, payload_json, creado_en) VALUES (?, ?, ?)",
       venta.idempotencyKey,
-      JSON.stringify({ items: venta.items, total: venta.total, medicoMatricula: venta.medicoMatricula }),
+      JSON.stringify({ items: venta.items, total: venta.total, medicoMatricula: venta.medicoMatricula, pagos: venta.pagos ?? null }),
       new Date().toISOString()
     );
   }
@@ -89,7 +90,7 @@ export class OfflineQueueService {
     for (const v of await this.pendientes()) {
       if (v.proximoIntento > ahora) continue;
       try {
-        const r = await registrarVenta(v.idempotencyKey, v.items, v.total, v.medicoMatricula);
+        const r = await registrarVenta(v.idempotencyKey, v.items, v.total, v.medicoMatricula, v.pagos ?? null);
         await db.runAsync("DELETE FROM ventas_offline WHERE idempotency_key = ?", v.idempotencyKey);
         resultado.sincronizadas.push({ idempotencyKey: v.idempotencyKey, ventaId: r.id, ticket: r.numeroTicket });
       } catch (e) {

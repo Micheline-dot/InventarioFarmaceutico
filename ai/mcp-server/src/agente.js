@@ -52,6 +52,13 @@ function interpretarPorReglas(texto) {
   if (/stock|cuant[oa]s? (hay|queda)|existencia|inventario de|lotes? de|disponib/.test(t) && producto) {
     return { herramienta: "consultar_stock_medicamento", argumentos: { producto } };
   }
+  // Caja del día: "hoy", "ayer", "efectivo", "QR", "cierre de caja", "forma de pago".
+  if (/\bhoy\b|\bayer\b|\bcaja\b|efectivo|\bqr\b|cierre|forma de pago|del dia/.test(t) && !diasMencionados) {
+    const fecha = /\bayer\b/.test(t)
+      ? new Date(Date.now() - 28 * 3600 * 1000).toISOString().slice(0, 10)   // ayer en hora de Bolivia (UTC-4)
+      : undefined;
+    return { herramienta: "caja_del_dia", argumentos: fecha ? { fecha } : {} };
+  }
   if (/venta|factur|recaud|ingreso|reporte|resumen|vendi/.test(t)) {
     const dias = diasMencionados ?? (/\bmes\b/.test(t) ? 30 : 7);
     return { herramienta: "reporte_ventas_semanales", argumentos: { dias } };

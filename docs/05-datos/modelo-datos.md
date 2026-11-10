@@ -122,6 +122,7 @@ El servicio de compras gestiona la deduplicación de idempotencia y las órdenes
   - `estado` (String: `BORRADOR` | `APROBADA` | `ANULADA` | `ENTREGADA`). Los valores heredados `SOLICITADA`/`CANCELADA` se leen como `BORRADOR`/`ANULADA`.
   - `venta_origen_id`, `motivo_anulacion`, `confirmacion_proveedor`, `ultimo_error`, `fecha_recepcion` (String, opcionales)
   - `lotes_recibidos` (String JSON: producto, número de lote, vencimiento, cantidad), al recibir la mercadería
+- **Colección `ventas` (MongoDB), campos de cobro**: `forma_pago` (`EFECTIVO` | `QR` | `MIXTO` | `NO_REGISTRADO`) y `pagos` (array embebido: `medio`, `monto`, `monto_recibido`, `cambio`, `referencia`). La suma de `monto` es igual a `total`.
 - **Tabla `Proveedores`** (PK `proveedor_id`): `nombre`, `nit`, `contacto`, `telefono`, `email`, `dias_entrega` (N), `activo` (BOOL). Se crea con tres proveedores de demostración.
   - `detalles` (List of Maps: `[{ producto_id, cantidad, costo_unitario }]`)
   - `monto_total` (Number)

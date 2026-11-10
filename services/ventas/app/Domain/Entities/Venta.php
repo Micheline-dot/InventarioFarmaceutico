@@ -29,7 +29,9 @@ class Venta
         array $items,
         private ?RecetaMedica $recetaMedica = null,
         private ?float $totalForzado = null,
-        private ?string $motivo = null
+        private ?string $motivo = null,
+        /** @var Pago[] */
+        private array $pagos = []
     ) {
         $this->items = $items;
     }
@@ -48,13 +50,14 @@ class Venta
         array $items,
         ?RecetaMedica $receta,
         float $totalDeclarado,
-        string $eventId
+        string $eventId,
+        array $pagos = []
     ): self {
         if ($items === []) {
             throw new \InvalidArgumentException('Una venta debe tener al menos un ítem');
         }
 
-        $venta = new self($id, $idempotencyKey, $numeroTicket, $fecha, EstadoVenta::SINCRONIZANDO, $items, $receta);
+        $venta = new self($id, $idempotencyKey, $numeroTicket, $fecha, EstadoVenta::SINCRONIZANDO, $items, $receta, pagos: $pagos);
 
         // El total lo calcula el servidor. El que declara el cliente solo se
         // usa para detectar un ticket manipulado o calculado con precios viejos.
@@ -66,10 +69,16 @@ class Venta
             ));
         }
 
+        // El cobro debe cuadrar con el total que calculó el servidor.
+        if ($pagos !== []) {
+            Pago::validarConjunto($pagos, $venta->getTotal());
+        }
+
         $venta->registrarEvento($eventId, 'venta.iniciada', $fecha, [
             'ventaId' => $id,
             'idempotencyKey' => $idempotencyKey,
             'total' => $venta->getTotal(),
+            'formaPago' => $venta->getFormaPago()->value,
             'items' => array_map(fn(ItemVenta $it) => [
                 'productoId' => $it->getProductoId(),
                 'cantidad' => $it->getCantidad(),
@@ -158,4 +167,11 @@ class Venta
     public function getItems(): array { return $this->items; }
     public function getRecetaMedica(): ?RecetaMedica { return $this->recetaMedica; }
     public function getMotivo(): ?string { return $this->motivo; }
+    /** @return Pago[] */
+    public function getPagos(): array { return $this->pagos; }
+    public function getFormaPago(): FormaPago { return Pago::formaDe($this->pagos); }
+    public function getCambio(): float
+    {
+        return round(array_sum(array_map(fn(Pago $p) => $p->cambio(), $this->pagos)), 2);
+    }
 }

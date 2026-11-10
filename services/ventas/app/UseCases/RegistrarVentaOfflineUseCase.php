@@ -3,6 +3,8 @@
 namespace App\UseCases;
 
 use App\Domain\Entities\ItemVenta;
+use App\Domain\Entities\MedioPago;
+use App\Domain\Entities\Pago;
 use App\Domain\Entities\RecetaMedica;
 use App\Domain\Entities\Venta;
 use App\Domain\Exceptions\VentaDuplicadaException;
@@ -31,7 +33,8 @@ class RegistrarVentaOfflineUseCase
         array $itemsRaw,
         float $total,
         ?string $recetaUrl = null,
-        ?string $medicoMatricula = null
+        ?string $medicoMatricula = null,
+        ?array $pagosRaw = null
     ): VentaDTO {
         if (trim($idempotencyKey) === '') {
             throw new \InvalidArgumentException('La Idempotency-Key es obligatoria');
@@ -49,6 +52,18 @@ class RegistrarVentaOfflineUseCase
             precioUnitario: (float)$i['precioUnitario']
         ), $itemsRaw);
 
+        // Cómo se cobró: EFECTIVO, QR o ambos (MIXTO). Sin integración bancaria.
+        $pagos = array_map(function (array $p) {
+            $medio = MedioPago::tryFrom(strtoupper(trim((string)($p['medio'] ?? ''))))
+                ?? throw new \InvalidArgumentException('Medio de pago desconocido: ' . ($p['medio'] ?? '(vacío)') . ' (use EFECTIVO o QR)');
+            return new Pago(
+                medio: $medio,
+                monto: (float)($p['monto'] ?? 0),
+                montoRecibido: isset($p['montoRecibido']) ? (float)$p['montoRecibido'] : null,
+                referencia: $p['referencia'] ?? null
+            );
+        }, $pagosRaw ?? []);
+
         $receta = ($recetaUrl !== null || $medicoMatricula !== null)
             ? new RecetaMedica(requerida: true, medicoMatricula: $medicoMatricula, recetaUrl: $recetaUrl)
             : null;
@@ -61,7 +76,8 @@ class RegistrarVentaOfflineUseCase
             items: $items,
             receta: $receta,
             totalDeclarado: $total,
-            eventId: Uuid::uuid4()->toString()
+            eventId: Uuid::uuid4()->toString(),
+            pagos: $pagos
         );
 
         // Una sola escritura: el documento de la venta y su venta.iniciada en el outbox.
