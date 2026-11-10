@@ -1,94 +1,93 @@
-# Especificación de la Saga: Venta, Reserva de Stock y Reposición Automática
+# Especificación de la Saga de Venta (CU-01) y Reposición Automática (CU-02)
 
-## 1. Definición y Justificación
-En el sistema de farmacia, registrar una venta y reponer stock involucra tres agregados situados en tres microservicios distintos con bases de datos aisladas:
-- Agregado `Venta` en **Ventas** (MongoDB).
-- Agregado `Lote` / `Producto` en **Inventario** (PostgreSQL).
-- Agregado `OrdenDeCompra` y `ClaveIdempotencia` en **Compras** (DynamoDB).
+## 1. Por qué una saga
 
-Siguiendo las reglas de Domain-Driven Design (DDD), **una transacción local abarca únicamente un agregado**. Por ende, la operación transversal no puede resolverse con transacciones ACID distribuidas clásicas (2PC), sino mediante una **Saga Transaccional con Compensación**.
+Registrar una venta modifica tres agregados en tres bases distintas:
 
----
+| Agregado | Servicio | Base |
+| --- | --- | --- |
+| `Venta` | Ventas | MongoDB |
+| `Producto` / `Lote` / `ReservaStock` | Inventario | PostgreSQL |
+| `SagaVenta` / `OrdenDeCompra` | Compras | DynamoDB |
 
-## 2. Diagrama de Estados de la Venta en la Saga
+Una transacción local abarca un solo agregado (DDD) y no hay 2PC entre PostgreSQL, MongoDB y DynamoDB. Se usa una **saga orquestada** (ADR-001): Compras conoce el flujo completo; Inventario y Ventas solo ejecutan comandos y anuncian resultados.
+
+## 2. Mensajes (exchange `farmacia.events`)
+
+| Routing key | Tipo | Publica | Consume | Contenido |
+| --- | --- | --- | --- | --- |
+| `venta.iniciada` | evento | Ventas (outbox) | Compras | ventaId, items |
+| `saga.reservar.stock` | comando | Compras | Inventario | ventaId, items |
+| `stock.reservado` | evento | Inventario (outbox) | Compras | ventaId, items por lote, productosBajoMinimo |
+| `stock.reserva_fallida` | evento | Inventario | Compras | ventaId, productoId, solicitadas, disponibles, motivo |
+| `saga.confirmar.venta` | comando | Compras | Ventas, Inventario | ventaId |
+| `saga.compensar.inventario` | comando | Compras | Inventario | ventaId, motivo |
+| `saga.compensar.venta` | comando | Compras | Ventas | ventaId, motivo |
+| `saga.rechazar.venta` | comando | Compras | Ventas | ventaId, motivo |
+| `stock.liberado` | evento | Inventario | Compras | ventaId, reservasLiberadas |
+| `stock.bajo_minimo` | evento | Inventario | Compras (solo si no trae ventaId), n8n | producto, stock, mínimo, sugerido |
+| `orden.generada` / `orden.fallida` | evento | Compras | (alertas) | orden |
+
+Todo mensaje lleva `eventId` (también como `messageId` AMQP) y `timestamp`. Las colas tienen dead-letter hacia `farmacia.dlx` → `farmacia.dead-letter`.
+
+## 3. Estados
 
 ```
- [Cliente Offline/Online]
-            |
-            v
-       [BORRADOR]
-            |
-            |-- (Sincronización con Idempotency-Key)
-            v
-     [SINCRONIZANDO]
-            |
-            +---------------------------------------+
-            |                                       |
-    (Paso 1: OK)                            (Paso 1: Fallo Stock)
-            v                                       v
-    [STOCK_RESERVADO]                      [RECHAZADA / AGOTADO]
-            |
-            +---------------------------------------+
-            |                                       |
-    (Paso 2: Compra OK)                    (Paso 2: Fallo Proveedor)
-            v                                       v
-      [CONFIRMADA]                       [INICIA COMPENSACIÓN]
-                                                    |
-                                                    v
-                                           [STOCK_LIBERADO]
-                                                    |
-                                                    v
-                                         [VENTA_COMPENSADA]
+SagaVenta (Compras):   INICIADA ─▶ STOCK_RESERVADO ─┬─▶ CONFIRMADA
+                          │                         └─▶ COMPENSANDO ─▶ COMPENSADA
+                          └─▶ RECHAZADA
+
+Venta (Ventas):        SINCRONIZANDO ─┬─▶ CONFIRMADA
+                                      ├─▶ COMPENSADA   (con motivo)
+                                      └─▶ RECHAZADA    (con motivo)
+
+ReservaStock (Inv.):   PENDIENTE ─┬─▶ CONFIRMADA
+                                  └─▶ LIBERADA
 ```
 
----
+Todas las transiciones son idempotentes y protegidas: una venta compensada no puede confirmarse después, ni una reserva confirmada liberarse.
 
-## 3. Detalle de Pasos (Paso a Paso)
+## 4. Pasos
 
-### Paso 1: Reserva de Stock en Inventario
-- **Disparador:** El cliente confirma la venta. Ventas almacena el borrador y publica `VentaIniciadaEvent`.
-- **Transacción Local:** Inventario (PostgreSQL) abre transacción ACID:
-  ```sql
-  SELECT * FROM lotes WHERE producto_id = ? AND stock_disponible >= ? FOR UPDATE;
-  INSERT INTO reservas (id, venta_id, producto_id, cantidad, estado) VALUES (?, ?, ?, ?, 'PENDIENTE');
-  UPDATE lotes SET stock_disponible = stock_disponible - ? WHERE id = ?;
-  INSERT INTO outbox_events (tipo, payload) VALUES ('StockReservadoEvent', '...');
-  ```
-- **Evento Emitido:** `StockReservadoEvent`.
-- **Condición de Alerta:** Si `stock_total <= stock_minimo`, Inventario emite en el mismo Outbox el evento `StockBajoMinimoEvent`.
+### Paso 1 — Reserva (Inventario, una transacción ACID)
+1. Si la venta ya tiene reservas, no se repite nada (reentrega del comando).
+2. Por cada producto, en orden de id (evita interbloqueos entre ventas concurrentes): `SELECT … FOR UPDATE` sobre el producto y sus lotes vigentes.
+3. **Fase de validación**: el `AsignadorFefo` reparte la cantidad entre lotes no vencidos, del que vence antes al que vence después. Si alguna línea no alcanza, falla antes de tocar ningún lote.
+4. **Fase de aplicación**: descuenta lotes, crea una `ReservaStock` por lote y escribe `stock.reservado` en `outbox_events` en la misma transacción.
+5. Si falla por stock, la transacción revierte y **en una transacción nueva** se escribe `stock.reserva_fallida` (si se escribiera en la misma, el rollback lo borraría).
 
-### Paso 2: Generación de Orden de Reposición en Compras
-- **Consumidor:** El componente `SagaOrchestrator` en Compras (Next.js) recibe `StockBajoMinimoEvent`.
-- **Transacción Local:** Inserta en DynamoDB una nueva entidad `OrdenDeCompra`:
-  - `PK: ORD#<UUID>`
-  - `Estado: SOLICITADA`
-  - `Detalle: [ProductoId, CantidadSugerida]`
-- **Invocación Externa:** Se envía orden a la API externa del proveedor farmacéutico.
-- **Evento Emitido:** `OrdenCompraGeneradaEvent` (la saga concluye con éxito).
+### Paso 2 — Reposición (Compras)
+- Si ningún producto quedó bajo el mínimo → `CONFIRMADA`.
+- Si alguno quedó bajo el mínimo → se crea la orden `ORD-V-<ventaId>` y se solicita al proveedor (`IProveedorGateway`, con timeout).
+  - Respuesta OK → orden `APROBADA`, `orden.generada`, saga `CONFIRMADA`.
+  - Fallo o timeout → orden `CANCELADA`, saga `COMPENSANDO`, se envían ambas compensaciones.
 
----
+### Compensación
+Inventario libera las reservas `PENDIENTE` de la venta (devuelve las unidades a cada lote y al producto) y publica `stock.liberado`; Ventas marca el ticket `COMPENSADA` con el motivo. Compras cierra la saga en `COMPENSADA`.
 
-## 4. Flujo de Compensación ante Fallos
+## 5. Garantías frente a fallos
 
-### Escenario A: Fallo Forzado en el Paso 2 (Proveedor no responde / Error de crédito)
-1. Compras intenta contactar al proveedor; se produce un timeout o error HTTP 500.
-2. `SagaOrchestrator` detecta el fallo y actualiza la orden en DynamoDB a estado `CANCELADA`.
-3. `SagaOrchestrator` publica en RabbitMQ el comando de compensación:
-   - **Evento:** `CompensacionReservaStockEvent`
-   - **Payload:** `{ ventaId: "...", productoId: "...", cantidad: 2, motivo: "FALLO_PROVEEDOR" }`
-4. **Ejecución del Rollback en Inventario:**
-   El consumidor en Spring Boot procesa el evento y ejecuta:
-   ```sql
-   UPDATE reservas SET estado = 'LIBERADA' WHERE venta_id = ?;
-   UPDATE lotes SET stock_disponible = stock_disponible + ? WHERE id = ?;
-   ```
-5. **Resultado Verificable:** El stock disponible vuelve a su valor original exacto.
-6. **Notificación en Ventas:** Ventas actualiza el estado del ticket en MongoDB a `COMPENSADA` y avisa al cajero.
+| Riesgo | Mitigación |
+| --- | --- |
+| Commit hecho pero evento no enviado | Outbox: Inventario en tabla `outbox_events` + relay; Ventas embebido en el documento de la venta + worker |
+| Mensaje duplicado | Idempotencia en cada participante (por `ventaId` y por estado) |
+| Orquestador cae entre guardar y publicar | El estado se guarda antes de publicar; un evento reentregado reenvía el comando del estado actual |
+| Orquestador cae a mitad del paso 2 | La orden tiene id determinista; si ya está `APROBADA`/`CANCELADA` se respeta sin volver a llamar al proveedor |
+| Fallo técnico al consumir | Reintentos con backoff (Inventario) o un reintento (Compras, Ventas) y luego dead-letter |
+| Dos ventas sobre las mismas unidades | Bloqueo pesimista; probado con dos hilos concurrentes contra PostgreSQL real |
 
----
+## 6. Demostración de la compensación
 
-## 5. Resiliencia ante Cortes de Red y Transactional Outbox
-Si la red se cae en el instante en que Inventario ejecutó su commit en PostgreSQL pero antes de enviar el paquete a RabbitMQ:
-1. El evento no se pierde porque reside en la tabla `outbox_events` dentro de PostgreSQL.
-2. Al reiniciar el servicio o restablecerse el enlace, el `TransactionalOutboxRelay` lee los registros con `publicado = FALSE` y los despacha al exchange de RabbitMQ.
-3. El orquestador recibe el mensaje y, gracias al consumidor idempotente en DynamoDB, procesa la saga exactamente una vez.
+La inyección de fallos vive en el adaptador del proveedor y solo existe con `FAULT_INJECTION_ENABLED=true` (habilitado en docker-compose):
+
+```bash
+curl -X PUT localhost:3000/admin/fallos/proveedor -H 'Content-Type: application/json' -d '{"fallos":1}'
+# vender una cantidad que deje un producto bajo el mínimo y consultar:
+#   { sagaVenta(ventaId: "...") { estado motivo historial { paso resultado detalle } } }
+```
+
+La prueba automatizada equivalente es `tests/e2e/saga.e2e.test.js`.
+
+## 7. CU-02: reposición fuera de una venta
+
+Un ajuste manual (`actualizarStockDelta`) que deja un producto bajo el mínimo emite `stock.bajo_minimo` **sin** `ventaId`. Compras genera la orden (idempotente por `eventId`) sin saga: no hay reservas que compensar. Si el proveedor falla, la orden queda `CANCELADA` y se publica `orden.fallida`.

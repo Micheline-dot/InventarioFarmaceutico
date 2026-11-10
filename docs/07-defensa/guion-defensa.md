@@ -1,43 +1,44 @@
 # Guion de Defensa Técnica y Matriz de los 11 Requisitos
 
-Este documento constituye la guía definitiva para la defensa oral del proyecto ante el docente evaluador. Cada requisito está diseñado para ser demostrado en vivo en menos de 2 minutos mediante comandos precisos y trazabilidad directa al código.
+Cada requisito se demuestra en vivo en menos de 2 minutos. Todo lo que se muestra consulta el sistema real: no hay respuestas de respaldo ni datos fijos en pantalla, y si un componente no está levantado la interfaz lo dice.
+
+**Antes de la defensa:** `npm run infra:up`, levantar los cuatro microfrontends y ejecutar `npm run test:e2e` como ensayo general.
 
 ---
 
-## Matriz de Trazabilidad y Criterios de Aceptación
+## Matriz de trazabilidad
 
-| # | Requisito | Qué se muestra en vivo (< 2 min) | Dónde está el código / Evidencia | Comando / Demostración en Vivo |
+| # | Requisito | Qué se muestra | Código | Cómo |
 |---|---|---|---|---|
-| **1** | **Microservicios con transacciones transversales** | Una venta que afecta atómicamente a PostgreSQL (Inventario), MongoDB (Ventas) y DynamoDB (Compras). | `services/inventario/`<br>`services/ventas/`<br>`services/compras/`<br>`docs/04-arquitectura/sagas/` | Ejecutar script de venta distribuida: `npm run test:saga:success`. Se visualiza la reserva en Postgres, el ticket en Mongo y la clave en DynamoDB. |
-| **2** | **Microfrontends (Module Federation)** | En DevTools del navegador, demostrar que la pantalla de stock es un paquete Angular cargado dinámicamente dentro del host React. | `web/shell/`<br>`web/mf-inventario/`<br>`docs/03-diseno/adr/ADR-004...` | Abrir DevTools -> Network -> Filtrar `remoteEntry.js` de Angular y el tag `<mf-inventario-element>` en el DOM inspeccionado. |
-| **3** | **Federación GraphQL** | Una sola consulta GraphQL que trae Producto, última Venta y última Orden de Compra desde los tres servicios. | `gateway/router.yaml`<br>`contracts/graphql/` | Abrir Sandbox Apollo (`http://localhost:4000`) y ejecutar la query federada `QueryProductoCompleto`. |
-| **4** | **Agente de IA** | Pedirle en lenguaje natural *"¿Cuáles fueron las compras de la semana?"* y que responda con datos reales de DynamoDB. | `ai/mcp-server/`<br>`docs/06-ia/` | Enviar prompt al chat: el agente invoca `listar_ordenes_compra_recientes` y muestra las órdenes reales. |
-| **5** | **IA Local y Offline** | En modo avión (sin red), enfocar una caja con la cámara del móvil e identificarla en < 300ms. | `mobile/src/services/TFLiteVisionService.ts`<br>`docs/00-spikes/SPIKE-05...` | Activar Modo Avión en el teléfono/emulador -> Abrir escáner -> Reconoce "Amoxicilina 500mg" (96% conf). |
-| **6** | **Consumidor Idempotente** | Reenviar la misma venta dos veces consecutivas; el stock baja una sola vez. | `services/compras/src/infrastructure/dynamodb/`<br>`docs/00-spikes/SPIKE-04...` | Ejecutar `npm run test:idempotency`. La primera llamada devuelve HTTP 201, la segunda devuelve HTTP 200 Cached y el stock en Postgres no se duplica. |
-| **7** | **Saga con Mala Conexión y Compensación** | Cortar la red o forzar fallo en el segundo paso de la saga y verificar que el stock vuelve automáticamente a su valor original. | `services/compras/src/application/orchestrator/SagaOrchestrator.ts`<br>`docs/00-spikes/SPIKE-03...` | Ejecutar `npm run test:saga:failure`. Se simula fallo en proveedor -> RabbitMQ despacha `CompensacionReservaStock` -> Postgres libera la reserva. |
-| **8** | **Machine Learning & Deep Learning** | Identificación de medicamento por foto y estimación de conteo de cajas en estantería. | `ai/vision/`<br>`ai/models-service/main.py` | Ejecutar endpoint `/vision/classify` con imagen de prueba -> Retorna JSON con etiqueta y bounding box. |
-| **9** | **Automatización con n8n** | Un workflow programado que detecta lotes próximos a vencer (< 30 días) y envía un correo electrónico de alerta. | `automation/n8n/workflows/alerta-lotes-vencidos.json` | Ejecutar manualmente el trigger en n8n (`http://localhost:5678`) -> Se recibe el email con la lista de lotes en riesgo. |
-| **10** | **Reportes Generativos por Voz** | Presionar el micrófono, pedir verbalmente *"Dame el reporte semanal de ventas"* y obtener el informe renderizado al instante. | `web/shell/src/components/VoiceReporter.tsx`<br>`services/ventas/app/UseCases/` | Presionar ícono de micrófono -> Hablar -> Transcribe -> Consulta GraphQL -> Despliega tabla visual de ventas. |
-| **11** | **Protocolo MCP (Model Context Protocol)** | El servidor MCP lista sus herramientas disponibles y el Agente las ejecuta vía protocolo estándar. | `ai/mcp-server/index.js`<br>`docs/06-ia/especificacion-ia.md` | Ejecutar `node ai/mcp-server/test-client.js`: se listan las 4 tools y se ejecuta un `CallTool` mostrando el JSON RPC estandarizado. |
+| **1** | Microservicios con transacciones | Una venta pasa por MongoDB, DynamoDB y PostgreSQL y termina confirmada | `services/*` · `SAGA-venta.md` | En el POS cobrar un ticket y ver cómo pasa de SINCRONIZANDO a CONFIRMADA con sus pasos. Alternativa: `npm run test:saga` |
+| **2** | Microfrontends | Pantalla de lotes hecha en Angular dentro del host React | `web/shell`, `web/mf-inventario` | DevTools → Network: `localhost:4200/remoteEntry.js`. Elements: `<mf-inventario-element>`. Consola: `typeof Zone` → `"undefined"` (Angular 18 zoneless) |
+| **3** | GraphQL Federation | Una query que une los tres subgrafos | `gateway/supergraph.graphql` | Sandbox en `:4000`: `venta(id) { items { producto { nombreComercial stockTotal lotes { numeroLote } } } } sagaVenta(ventaId) { estado }`. El nombre y el stock no están en Mongo: los aporta Inventario vía `_entities` |
+| **4** | Agente de IA | Pregunta en lenguaje natural respondida con datos reales | `ai/mcp-server/src/agente.js` | Pestaña de voz: «¿Qué órdenes de compra hubo esta semana?». Se muestra qué herramienta MCP usó. Con `ANTHROPIC_API_KEY` el intérprete es Claude (tool use) |
+| **5** | IA local y offline | Identificar un medicamento sin conexión | `mobile/src/services/TFLiteVisionService.ts` | Modo avión → escanear el código de barras de la caja → se reconoce desde el catálogo guardado en el teléfono; la venta queda en la cola SQLite y se sincroniza al volver la red |
+| **6** | Idempotencia | Reintentos que no duplican | Ventas (índice único), Compras (DynamoDB), Inventario (por `ventaId`) | `npm run test:idempotency`: 5 reintentos simultáneos con la misma clave → una venta y un solo descuento de stock |
+| **7** | Saga con compensación | Falla el proveedor y el stock vuelve solo | `SagaOrchestrator.ts`, `ParticipanteSagaVenta.java` | `PUT :3000/admin/fallos/proveedor {"fallos":1}`, vender hasta dejar un producto bajo el mínimo → la venta termina COMPENSADA con su motivo y el stock vuelve a su valor exacto. `npm run test:saga` lo automatiza |
+| **8** | Machine Learning | Pronóstico y visión sobre datos | `ai/models-service/` | Agente: «pronóstico de demanda de paracetamol» (Holt-Winters con estacionalidad semanal, stock de seguridad y punto de reorden). `/docs` de FastAPI: `/vision/count-shelf` con una foto de estante |
+| **9** | Automatización n8n | Alertas programadas | `automation/n8n/workflows/` | Ejecutar manualmente «Alerta de lotes por vencer»: el seed tiene un lote de Amoxicilina que vence en 5 días |
+| **10** | Reportes por voz | Hablar y obtener el reporte | `VoiceReporter.jsx` | «Dame el reporte de ventas de la semana» → transcripción → agente → `reporte_ventas_semanales` → tarjetas y tabla |
+| **11** | Protocolo MCP | Un cliente MCP real usa las herramientas | `ai/mcp-server/` | `claude mcp add farmacia -- node ai/mcp-server/index.js --stdio` y preguntarle a Claude por el stock. `npm test` en `ai/mcp-server` valida el protocolo |
 
 ---
 
-## Guion Paso a Paso de la Presentación Oral
+## Guion de la presentación
 
-### Minuto 0 a 3: Arquitectura y Spikes de Validación
-1. Explicar la regla de oro: *"Hacia abajo nadie habla con un microservicio salvo a través del gateway Apollo; hacia los lados nadie se llama directamente, publican eventos en RabbitMQ donde vive la saga con sus compensaciones"*.
-2. Destacar que antes de programar negocio, los **6 Spikes** fueron superados y documentados en `/docs/00-spikes/`.
-3. Justificar la persistencia políglota: **PostgreSQL** (ACID para stock y restricciones de lotes), **MongoDB** (documentos de tickets y recetas offline), **DynamoDB** (búsqueda O(1) de idempotencia y TTL automático).
+### Minutos 0–3 · Arquitectura
+1. Regla de oro: hacia abajo solo por el gateway; hacia los lados solo por eventos en RabbitMQ, con el orquestador en Compras.
+2. Persistencia políglota: PostgreSQL para stock (ACID, bloqueos, `CHECK`), MongoDB para tickets cerrados con su outbox embebido, DynamoDB para sagas e idempotencia con TTL.
+3. Mostrar la CI en verde: tests de los tres servicios, reglas de arquitectura, contratos GraphQL y e2e con el stack completo.
 
-### Minuto 3 a 7: Demostración en Vivo
-1. **Prueba de Idempotencia y Offline (Req 5 y 6):** Mostrar la cola offline sincronizando y descartando duplicados con DynamoDB.
-2. **Prueba de la Saga con Fallo y Compensación (Req 1 y 7):** Disparar venta con proveedor caído; mostrar en la base de datos de PostgreSQL que el stock se recompuso solo.
-3. **Prueba de Microfrontends y GraphQL (Req 2 y 3):** Mostrar en pantalla el shell React con el componente Angular de lotes y la query unificada en Apollo Router.
-4. **Prueba de IA, Voz y Servidor MCP (Req 4, 10 y 11):** Hablar por micrófono pidiendo un reporte gerencial y mostrar el log de llamadas del Servidor MCP.
+### Minutos 3–7 · Demostración
+1. **Venta feliz (1, 2, 3):** POS → cobrar → CONFIRMADA. Abrir la pestaña de lotes (Angular) y ver el stock descontado por FEFO.
+2. **Compensación (7):** activar el fallo del proveedor, vender bajo el mínimo, ver COMPENSADA y el stock restaurado.
+3. **Rechazo:** intentar vender Omeprazol (8 en stock total, lote vencido): RECHAZADA, «disponibles 0».
+4. **Offline (5, 6):** desconectar la red del navegador, cobrar dos tickets, reconectar: se sincronizan una sola vez.
+5. **IA (4, 8, 10, 11):** consulta por voz y pronóstico de demanda.
 
-### Minuto 7 a 10: Defensa Arquitectural y Tests de Arquitectura
-1. Mostrar los tests que verifican que las dependencias apuntan hacia adentro:
-   - Java: Test de **ArchUnit** (`ArchitectureTest.java`).
-   - PHP: Archivo de **Deptrac** (`deptrac.yaml`).
-   - TypeScript: Reglas de **dependency-cruiser** (`.dependency-cruiser.js`).
-2. Demostrar que un `docker compose up` levanta toda la infraestructura de forma reproducible.
+### Minutos 7–10 · Defensa del diseño
+1. Tests de arquitectura: ArchUnit (Java), Deptrac (PHP), dependency-cruiser (TypeScript).
+2. Problemas reales encontrados y resueltos (ver `docs/ESTADO-IMPLEMENTACION.md`): el rollback que borraba `reserva_fallida`, el outbox de Ventas que nadie drenaba, `out/` en `.gitignore` que ocultaba los adaptadores.
+3. Limitaciones conocidas y honestas: ver la sección 4 del estado de implementación.

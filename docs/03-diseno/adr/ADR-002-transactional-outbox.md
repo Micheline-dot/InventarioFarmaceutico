@@ -18,3 +18,13 @@ Implementar el patrón **Transactional Outbox** en los tres microservicios:
   - La saga transaccional no pierde mensajes entre el commit local y la publicación al broker.
 - **Negativas / Mitigaciones:**
   - Los consumidores pueden recibir eventos duplicados si la red falla tras la entrega; se resuelve obligatoriamente mediante consumidores idempotentes (ADR-003).
+
+## Implementación (noviembre de 2026)
+
+| Servicio | Dónde vive el outbox | Relay |
+| --- | --- | --- |
+| Inventario | Tabla `outbox_events`, escrita en la misma transacción JPA | `OutboxRelay` (`@Scheduled`, cada 2 s) |
+| Ventas | Array `outbox` dentro del documento de la venta: un solo `updateOne` atómico guarda el estado y su evento, sin transacciones multi-documento ni replica set | `PublicarEventosPendientesUseCase`, ejecutado por `bin/worker.php` |
+| Compras | Sin outbox: guarda el estado de la saga antes de publicar con publisher confirms y, ante una reentrega, reenvía el comando del estado actual | — |
+
+El `eventId` de cada evento viaja también como `messageId` AMQP para que los consumidores puedan deduplicar.

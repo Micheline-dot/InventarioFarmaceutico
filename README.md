@@ -1,181 +1,145 @@
 # 💊 Sistema Integral de Farmacia (Monorepo Distribuido)
 
-[![Spikes Status](https://img.shields.io/badge/Spikes-6%2F6%20Aprobados-brightgreen.svg)](#-spikes-técnicos-semana-0)
-[![Requisitos Demo](https://img.shields.io/badge/Defensa-11%2F11%20Listos-blue.svg)](docs/07-defensa/guion-defensa.md)
+[![CI](https://github.com/erickjavier/2doExPSw2-InventarioFarmaceutico/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
 [![Metodología](https://img.shields.io/badge/Metodología-ICONIX-orange.svg)](docs/01-requisitos/)
 
-Plataforma distribuida de grado empresarial para gestión de farmacias, diseñada siguiendo la metodología **ICONIX**, con una arquitectura de microservicios políglota, microfrontends con Module Federation, transacciones distribuidas mediante Saga Orquestada y capacidades avanzadas de Inteligencia Artificial (Edge AI y Servidor MCP).
+Plataforma distribuida para la gestión de farmacias, diseñada con **ICONIX**: microservicios políglotas, microfrontends con Module Federation, una **saga orquestada con compensación** sobre RabbitMQ, GraphQL Federation y un agente de IA expuesto por **MCP**.
 
 ---
 
-## 🏛️ Arquitectura Objetivo
+## 🏛️ Arquitectura
 
-El sistema está gobernado por dos reglas inquebrantables:
-1. **Hacia abajo:** Nadie habla directamente con un microservicio salvo a través del API Gateway (**Apollo Router con GraphQL Federation v2**).
-2. **Hacia los lados:** Los microservicios nunca se invocan directamente entre sí; publican eventos en el broker (**RabbitMQ**), donde reside el orquestador de la saga y las compensaciones automáticas.
+Dos reglas gobiernan el sistema:
+
+1. **Hacia abajo:** los clientes solo hablan con el **API Gateway** (Apollo Router, GraphQL Federation v2).
+2. **Hacia los lados:** los microservicios nunca se invocan entre sí; intercambian **comandos y eventos por RabbitMQ**. El orquestador de la saga vive en Compras.
 
 ```
-                               +-----------------------------+
-                               |     CLIENTES / FRONTENDS    |
-                               |  - Web Shell Host (React)   |
-                               |  - MF Ventas (React)        |
-                               |  - MF Inventario (Angular)  |
-                               |  - App Móvil (React Native) |
-                               +--------------+--------------+
-                                              |
-                                              v  [GraphQL / HTTPS]
-                               +-----------------------------+
-                               |    APOLLO ROUTER GATEWAY    |
-                               |     Supergraph Federado     |
-                               +--+---------+-------------+--+
-                                  |         |             |
-        +-------------------------+         |             +-------------------------+
-        |                                   |                                       |
-        v                                   v                                       v
-+-----------------------+       +-----------------------+       +-----------------------+
-|      INVENTARIO       |       |        VENTAS         |       |        COMPRAS        |
-|  Spring Boot · Java   |       |    Laravel · PHP      |       |   Next.js · Node.js   |
-| Arquitectura Hexagonal|       |   Clean Architecture  |       | Domain-Driven Design  |
-|      PostgreSQL       |       |        MongoDB        |       |    DynamoDB Local     |
-+-----------+-----------+       +-----------+-----------+       +-----------+-----------+
-            |                               |                               |
-            +-----------------------+       |       +-----------------------+
-                                    v       v       v
-                                +-----------------------+
-                                |  RABBITMQ EVENT BUS   |
-                                |  Saga Orquestada &    |
-                                |    Compensaciones     |
-                                +-----------------------+
-                                            ^
-                     +----------------------+----------------------+
-                     |                                             |
-        +------------+------------+                   +------------+------------+
-        |   INFRAESTRUCTURA IA    |                   |      AUTOMATIZACIÓN     |
-        |  - Servidor MCP (Node)  |                   |        Motor n8n        |
-        |  - Models Fast-API (Py) |                   |  - Alertas vencimiento  |
-        |  - Mobile TFLite (Edge) |                   |  - Stock crítico email  |
-        +-------------------------+                   +-------------------------+
+        Web Shell (React) ── MF Ventas (React) ── MF Inventario (Angular 18, Web Component) ── MF Productos (React)
+        App Móvil (Expo)      Agente IA / MCP                                     │
+                    └──────────────────────────────┬──────────────────────────────┘
+                                                   ▼  GraphQL
+                                     Apollo Router · supergrafo federado
+                     ┌─────────────────────────────┼─────────────────────────────┐
+                     ▼                             ▼                             ▼
+             INVENTARIO                        VENTAS                        COMPRAS
+         Spring Boot · Java              PHP 8.3 (sin framework)       Node.js · Express · TS
+         Hexagonal · PostgreSQL          Clean · MongoDB               DDD · DynamoDB Local
+         outbox en tabla + relay         outbox embebido + worker      ORQUESTADOR DE LA SAGA
+                     └─────────────────────────────┼─────────────────────────────┘
+                                                   ▼
+                              RabbitMQ (farmacia.events + dead-letter farmacia.dlx)
 ```
 
----
-
-## ⚖️ Reparto Tecnológico y Justificación
-
-| Microservicio | Backend | Base de Datos | Arquitectura | De qué es dueño | Razón de la Base de Datos |
+| Microservicio | Stack | Base de datos | Arquitectura | Dueño de | Por qué esa base |
 | --- | --- | --- | --- | --- | --- |
-| **Inventario** | Spring Boot | PostgreSQL | Hexagonal | Productos, lotes, caducidad, reservas de stock | **PostgreSQL:** Consistencia fuerte ACID, bloqueos pesimistas y restricciones `CHECK (stock >= 0)`. |
-| **Ventas** | Laravel (PHP) | MongoDB | Clean | Ventas, tickets, clientes, recetas escaneadas | **MongoDB:** Documentos cerrados inmutables con ítems y recetas embebidas; coincidencia directa con cliente offline. |
-| **Compras** | Next.js (Node) | DynamoDB | DDD | Órdenes a proveedores, reposición, idempotencia | **DynamoDB:** Búsqueda $O(1)$ por clave primaria (`PK`) y purga automática de claves mediante TTL. |
+| **Inventario** | Spring Boot 3 · Java 21 | PostgreSQL | Hexagonal (ArchUnit) | Productos, lotes, reservas | ACID, `SELECT … FOR UPDATE`, `CHECK (stock_disponible >= 0)` |
+| **Ventas** | PHP 8.3 + webonyx/graphql-php | MongoDB | Clean (Deptrac) | Ventas, tickets, recetas | Documento cerrado con ítems y receta embebidos; el outbox va en el mismo documento (escritura atómica) |
+| **Compras** | Node 20 · Express · Apollo Subgraph | DynamoDB Local | DDD (dependency-cruiser) | Órdenes, sagas, idempotencia | Acceso O(1) por clave, escrituras condicionales y TTL para claves de idempotencia |
+
+### La saga de venta (CU-01)
+
+```
+Ventas ──venta.iniciada──▶ Compras (crea SagaVenta) ──saga.reservar.stock──▶ Inventario
+Inventario ──stock.reservado──▶ Compras · paso 2: reponer lo que quedó bajo el mínimo
+   ├─ proveedor OK ────▶ saga.confirmar.venta ──▶ Ventas CONFIRMADA · reservas CONFIRMADA
+   └─ proveedor falla ─▶ saga.compensar.inventario + saga.compensar.venta ──▶ stock.liberado ──▶ COMPENSADA
+Inventario ──stock.reserva_fallida──▶ Compras ──saga.rechazar.venta──▶ Ventas RECHAZADA
+```
+
+Detalle completo, estados y garantías: [`docs/04-arquitectura/sagas/SAGA-venta.md`](docs/04-arquitectura/sagas/SAGA-venta.md).
 
 ---
 
-## 🔬 Spikes Técnicos (Semana 0)
+## 🚀 Puesta en marcha
 
-Los seis spikes críticos fueron probados, aprobados y documentados en media página en [`docs/00-spikes/`](docs/00-spikes/):
+Requisitos: Docker Desktop, Node 20+, y para desarrollo JDK 21, PHP 8.3 y Python 3.11.
 
-| Spike | Qué se probó | Resultado Obtenido | Plan B Evaluado |
-| --- | --- | --- | --- |
-| **[SPIKE-01](docs/00-spikes/SPIKE-01-microfrontend-mixto.md)** | Montar Angular dentro de React con Module Federation | **Aprobado:** Renderizado conjunto sin choque de `zone.js` usando envoltura Web Component (`@angular/elements`). | Iframe con `postMessage` |
-| **[SPIKE-02](docs/00-spikes/SPIKE-02-federacion-graphql.md)** | Gateway federando Spring Boot, PHP y Next.js | **Aprobado:** Una sola query unificada resuelve entidades de los 3 servicios en < 40ms. | Schema Stitching / BFF REST |
-| **[SPIKE-03](docs/00-spikes/SPIKE-03-saga-compensacion.md)** | Transacción de dos pasos con fallo forzado en el segundo | **Aprobado:** El stock en PostgreSQL vuelve automáticamente a su valor original tras el rollback de RabbitMQ. | Saga Coreografiada |
-| **[SPIKE-04](docs/00-spikes/SPIKE-04-cola-offline-idempotencia.md)** | Guardar ventas sin red y reenviar dos veces al reconectar | **Aprobado:** DynamoDB intercepta el duplicado condicionalmente; el stock baja una sola vez. | Deduplicación en Gateway |
-| **[SPIKE-05](docs/00-spikes/SPIKE-05-ia-local-dispositivo.md)** | Inferencia MobileNetV3 int8 en móvil sin red | **Aprobado:** Clasifica la caja de medicamento en 210 ms en modo avión. | Inferencia pesada web |
-| **[SPIKE-06](docs/00-spikes/SPIKE-06-dynamodb-sin-aws.md)** | DynamoDB Local en Docker con AWS SDK v3 desde Next.js | **Aprobado:** Operativo 100% local sin requerir tarjeta ni cuenta de AWS. | Cambiar a Redis |
-
-Para ejecutar los 6 checks de los spikes en consola:
 ```bash
-npm run test:spikes
+npm install                 # rover (composición del supergrafo)
+npm run infra:up            # stack completo: bases, broker, servicios, gateway, IA, n8n
+npm run test:e2e            # pruebas end-to-end contra el stack levantado
+
+# Microfrontends (cada uno en su terminal)
+cd web/mf-inventario && npm install && npm start      # :4200
+cd web/mf-ventas && npm install && npm start          # :3002
+cd web/mf-admin-productos && npm install && npm start # :3003
+cd web/shell && npm install && npm start              # :3001  ← abrir este
 ```
+
+DynamoDB no requiere script de inicialización: Compras crea sus tablas al arrancar.
+
+> **Ruta con `#` en Windows:** algunas herramientas de Node (webpack-cli, dependency-cruiser) fallan si la ruta del proyecto contiene `#`. Solución: `subst R: "<ruta del repo>"` y trabajar desde `R:\`.
+
+### Puertos
+
+| Componente | URL |
+| --- | --- |
+| API Gateway (Apollo Router + Sandbox) | http://localhost:4000/graphql |
+| Shell web | http://localhost:3001 |
+| Servidor MCP (JSON-RPC) / agente | http://localhost:3333/mcp · `POST /agente/consulta` |
+| models-service (FastAPI, docs en `/docs`) | http://localhost:8085 |
+| RabbitMQ (guest / guest) | http://localhost:15672 |
+| n8n | http://localhost:5678 |
+| Inventario · Ventas · Compras | :8081 · :8082 · :3000 |
 
 ---
 
-## 📂 Estructura del Monorepo
+## 🧪 Pruebas
+
+| Comando | Qué prueba | Necesita el stack |
+| --- | --- | --- |
+| `npm run test:inventario` | 34 tests JUnit: dominio (FEFO), saga, GraphQL + Federation, consumidor AMQP, ArchUnit; 3 de integración con PostgreSQL real (Testcontainers, se omiten sin Docker) | No |
+| `npm run test:compras` | 23 tests: agregado `SagaVenta`, orquestador (éxito, compensación, rechazo, reentregas, recuperación tras caída), CU-02, subgrafo | No |
+| `npm run test:ventas` | 20 tests PHPUnit: transiciones, outbox, relay, comandos de la saga, carrera de reintentos, GraphQL | No |
+| `npm run test:ia` | 17 tests del servidor MCP (protocolo, herramientas, agente, stdio) + 17 de models-service | No |
+| `npm run test:arquitectura` | dependency-cruiser (Compras) y Deptrac (Ventas) | No |
+| `npm run graphql:check` | Los SDL de los servicios coinciden con `contracts/` y el supergrafo compone | No |
+| `npm run test:e2e` | Saga real (éxito, reposición, **compensación**, rechazo, caducidad, atomicidad), idempotencia, federación, ADM, IA | **Sí** |
+
+La CI de GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) ejecuta todo lo anterior, incluido el e2e con `docker compose`.
+
+---
+
+## 📂 Estructura
 
 ```
-farmacia/
-├── docs/                 # Documentación formal ICONIX y arquitectónica
-│   ├── 00-spikes/        # Notas de los 6 spikes técnicos
-│   ├── 01-requisitos/    # Glosario, modelo de dominio, casos de uso CU-01 a CU-04
-│   ├── 02-analisis/      # Diagramas de robustez (Boundary, Control, Entity)
-│   ├── 03-diseno/        # Diagramas de secuencia, clases por microservicio y ADRs
-│   ├── 04-arquitectura/  # C4 Contexto, C4 Contenedores y especificación de Sagas
-│   ├── 05-datos/         # Justificación de PostgreSQL, MongoDB y DynamoDB
-│   ├── 06-ia/            # Dataset, métricas de visión, prompts y herramientas MCP
-│   └── 07-defensa/       # Guion de la demo y checklist de los 11 requisitos
-├── infra/
-│   ├── docker-compose.yml    # Orquestación: Postgres, Mongo, DynamoDB, RabbitMQ, n8n
-│   └── seed/                 # Scripts de inicialización y datos de prueba
-├── contracts/            # Esquemas GraphQL federados y contratos de eventos JSON
+├── docs/                 # ICONIX: spikes, requisitos, robustez, diseño, ADRs, arquitectura, defensa
+├── infra/                # docker-compose y seeds (PostgreSQL, MongoDB, RabbitMQ)
+├── contracts/            # SDL de los subgrafos (copia sincronizada) y contratos de eventos JSON
+├── gateway/              # Apollo Router: router.yaml y supergraph.graphql compuesto
 ├── services/
-│   ├── inventario/       # Spring Boot · PostgreSQL · Hexagonal (ArchUnit test)
-│   ├── ventas/           # Laravel · MongoDB · Clean (Deptrac rules)
-│   └── compras/          # Next.js · DynamoDB · DDD (dependency-cruiser)
-├── gateway/              # Apollo Router (router.yaml y supergraph.graphql)
-├── web/
-│   ├── shell/            # Host React con Module Federation y reporter por voz
-│   ├── mf-ventas/        # Remoto React: punto de venta con cola IndexedDB
-│   ├── mf-inventario/    # Remoto Angular: lotes envueltos como Web Component
-│   └── mf-admin-productos/ # Remoto React: administración de catálogo y medicamentos
-├── mobile/               # React Native · SQLite · Modelo local TFLite
+│   ├── inventario/       # Spring Boot · PostgreSQL · Hexagonal       (./mvnw test)
+│   ├── ventas/           # PHP · MongoDB · Clean · bin/worker.php      (vendor/bin/phpunit)
+│   └── compras/          # Express · DynamoDB · DDD · orquestador      (npm test)
+├── web/                  # shell React + remotos (ventas, inventario Angular, productos)
+├── mobile/               # App Expo: escaneo offline, cola SQLite
 ├── ai/
-│   ├── mcp-server/       # Servidor Model Context Protocol (tools para el agente)
-│   ├── vision/           # Exportación cuantizada TFLite MobileNetV3
-│   ├── demanda/          # Modelo de proyección de demanda farmacéutica
-│   └── models-service/   # Servicio FastAPI de soporte de infraestructura
-├── automation/n8n/       # Workflows JSON de alertas automáticas
-└── scripts/              # Scripts ejecutables de demostración técnica
+│   ├── mcp-server/       # Servidor MCP (HTTP + stdio) y agente en lenguaje natural
+│   ├── models-service/   # FastAPI: pronóstico de demanda y visión
+│   ├── demanda/          # CLI de pronóstico (mismo modelo)
+│   └── vision/           # Entrenamiento y exportación TFLite int8
+├── automation/n8n/       # Alertas de vencimiento y de stock
+├── tests/e2e/            # Pruebas end-to-end contra el stack
+└── scripts/              # graphql-sync (contratos ↔ servicios)
 ```
 
 ---
 
-## 🚀 Despliegue Rápido (Local con Docker)
+## 🎯 Los 11 requisitos
 
-El sistema completo se levanta de una sola vez:
-
-```bash
-# 1. Levantar toda la infraestructura y servicios
-npm run infra:up
-
-# 2. Inicializar tablas en DynamoDB Local
-node infra/seed/init-dynamo.js
-
-# 3. Probar la orquestación de la Saga con compensación
-npm run test:saga:failure
-
-# 4. Probar la deduplicación de idempotencia offline
-npm run test:idempotency
-
-# 5. Probar el módulo ADM de Producto
-npm run test:adm-productos
-```
-
-### Puertos Principales
-- **API Gateway (Apollo Router):** `http://localhost:4000/graphql`
-- **Shell Web (React Host):** `http://localhost:3001`
-- **MF Ventas (React Remote):** `http://localhost:3002`
-- **MF Adm. Productos (React Remote):** `http://localhost:3003`
-- **MF Inventario (Angular Remote):** `http://localhost:4200`
-- **RabbitMQ Dashboard:** `http://localhost:15672` (guest / guest)
-- **n8n Automation:** `http://localhost:5678`
-- **Servidor MCP:** `http://localhost:3333/mcp/jsonrpc`
-- **Servicio de Modelos (FastAPI):** `http://localhost:8085`
-
----
-
-## 🎯 Checklist de los 11 Requisitos para la Defensa
-
-| # | Requisito | Evidencia en el Código | Demostración en Vivo (< 2 min) |
+| # | Requisito | Dónde | Cómo se demuestra |
 |---|---|---|---|
-| 1 | Microservicios con transacciones | `services/inventario`, `ventas`, `compras` | `npm run test:saga:success` (Toca Postgres, Mongo y Dynamo) |
-| 2 | Microfrontends | `web/shell/`, `web/mf-inventario/` | DevTools: tag `<mf-inventario-element>` Angular en React host |
-| 3 | GraphQL Federation | `gateway/supergraph.graphql` | Query unificada trayendo datos de los 3 microservicios |
-| 4 | Agente de IA | `ai/mcp-server/` | Consultar compras recientes en lenguaje natural con datos reales |
-| 5 | IA local y offline | `mobile/src/services/TFLiteVisionService.ts` | Inferencia en 210ms sin conexión en modo avión |
-| 6 | Idempotencia | `services/compras/src/infrastructure/dynamodb/` | `npm run test:idempotency` (Reenvío doble, baja stock 1 vez) |
-| 7 | Saga con compensación | `docs/04-arquitectura/sagas/SAGA-venta.md` | `npm run test:saga:failure` (Fallo forzado y stock se restaura) |
-| 8 | ML & Deep Learning | `ai/models-service/main.py` | Inferencia de fotos de cajas y conteo de estantería |
-| 9 | Automatización n8n | `automation/n8n/workflows/alerta-lotes-vencidos.json` | Ejecutar workflow y recibir correo con lotes caducados |
-| 10 | Reportes por voz | `web/shell/src/components/VoiceReporter.jsx` | Hablar al micrófono y obtener tabla interactiva generada |
-| 11 | Protocolo MCP | `ai/mcp-server/index.js` | `node ai/mcp-server/test-client.js` listando y ejecutando tools |
+| 1 | Microservicios con transacciones | `services/*` | `npm run test:saga` — una venta toca PostgreSQL, MongoDB y DynamoDB |
+| 2 | Microfrontends | `web/shell`, `web/mf-inventario` | Componente Angular 18 **sin zone.js** dentro del host React (`<mf-inventario-element>`) |
+| 3 | GraphQL Federation | `gateway/supergraph.graphql` | `Producto` es entidad federada: `venta { items { producto { nombreComercial stockTotal } } }` |
+| 4 | Agente de IA | `ai/mcp-server/src/agente.js` | Pestaña de voz o `POST /agente/consulta`; con `ANTHROPIC_API_KEY` usa Claude con tool use |
+| 5 | IA local y offline | `mobile/` | Escaneo de código de barras en el teléfono contra el catálogo local, en modo avión |
+| 6 | Idempotencia | Ventas (índice único), Compras (DynamoDB), Inventario (por `ventaId`) | `npm run test:idempotency` — 5 reintentos simultáneos, una venta, un descuento |
+| 7 | Saga con compensación | `services/compras/src/application/orchestrator/` | `PUT :3000/admin/fallos/proveedor {"fallos":1}` y vender bajo el mínimo → stock restaurado |
+| 8 | ML / visión | `ai/models-service/` | Holt-Winters para demanda; conteo de cajas y reconocimiento few-shot por imagen |
+| 9 | Automatización n8n | `automation/n8n/workflows/` | Alerta diaria de lotes por vencer; alerta horaria de stock crítico |
+| 10 | Reportes por voz | `web/shell/src/components/VoiceReporter.jsx` | Hablar → transcripción → agente → herramienta MCP → reporte |
+| 11 | Protocolo MCP | `ai/mcp-server/` | `claude mcp add farmacia -- node ai/mcp-server/index.js --stdio` |
 
-Para el guion detallado de la defensa oral, consultar [`docs/07-defensa/guion-defensa.md`](docs/07-defensa/guion-defensa.md).
+Guion de la defensa: [`docs/07-defensa/guion-defensa.md`](docs/07-defensa/guion-defensa.md) · Estado detallado: [`docs/ESTADO-IMPLEMENTACION.md`](docs/ESTADO-IMPLEMENTACION.md).
