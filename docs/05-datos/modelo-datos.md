@@ -120,7 +120,9 @@ El servicio de compras gestiona la deduplicación de idempotencia y las órdenes
 - **Atributos:**
   - `proveedor_id` (String: `PROV#LAB-BAGO`)
   - `estado` (String: `BORRADOR` | `APROBADA` | `ANULADA` | `ENTREGADA`). Los valores heredados `SOLICITADA`/`CANCELADA` se leen como `BORRADOR`/`ANULADA`.
-  - `venta_origen_id`, `motivo_anulacion`, `confirmacion_proveedor`, `ultimo_error` (String, opcionales)
+  - `venta_origen_id`, `motivo_anulacion`, `confirmacion_proveedor`, `ultimo_error`, `fecha_recepcion` (String, opcionales)
+  - `lotes_recibidos` (String JSON: producto, número de lote, vencimiento, cantidad), al recibir la mercadería
+- **Tabla `Proveedores`** (PK `proveedor_id`): `nombre`, `nit`, `contacto`, `telefono`, `email`, `dias_entrega` (N), `activo` (BOOL). Se crea con tres proveedores de demostración.
   - `detalles` (List of Maps: `[{ producto_id, cantidad, costo_unitario }]`)
   - `monto_total` (Number)
   - `fecha_emision` (String ISO8601)

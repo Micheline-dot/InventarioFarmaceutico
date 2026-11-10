@@ -106,6 +106,15 @@
       "durable": true,
       "auto_delete": false,
       "arguments": {}
+    },
+    {
+      "name": "inventario.recepcion",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "farmacia.dlx"
+      }
     }
   ],
   "bindings": [
@@ -203,6 +212,14 @@
       "destination": "farmacia.dead-letter",
       "destination_type": "queue",
       "routing_key": "#",
+      "arguments": {}
+    },
+    {
+      "source": "farmacia.events",
+      "vhost": "/",
+      "destination": "inventario.recepcion",
+      "destination_type": "queue",
+      "routing_key": "orden.recibida",
       "arguments": {}
     }
   ]

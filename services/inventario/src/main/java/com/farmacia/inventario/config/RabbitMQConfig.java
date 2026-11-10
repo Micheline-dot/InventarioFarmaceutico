@@ -40,6 +40,9 @@ public class RabbitMQConfig {
     @Value("${farmacia.rabbitmq.queue.confirmar:inventario.confirmar-reserva}")
     private String colaConfirmar;
 
+    @Value("${farmacia.rabbitmq.queue.recepcion:inventario.recepcion}")
+    private String colaRecepcion;
+
     @Bean
     public TopicExchange farmaciaEventsExchange() {
         return new TopicExchange(exchangeName, true, false);
@@ -91,6 +94,17 @@ public class RabbitMQConfig {
     @Bean
     public Binding bindingConfirmarReserva(Queue colaConfirmarReserva, TopicExchange farmaciaEventsExchange) {
         return BindingBuilder.bind(colaConfirmarReserva).to(farmaciaEventsExchange).with("saga.confirmar.venta");
+    }
+
+    @Bean
+    public Queue colaRecepcionMercaderia() {
+        return colaConDeadLetter(colaRecepcion);
+    }
+
+    /** Fuera de la saga: Compras recibió mercadería y los lotes deben ingresar al stock. */
+    @Bean
+    public Binding bindingRecepcion(Queue colaRecepcionMercaderia, TopicExchange farmaciaEventsExchange) {
+        return BindingBuilder.bind(colaRecepcionMercaderia).to(farmaciaEventsExchange).with("orden.recibida");
     }
 
     private Queue colaConDeadLetter(String nombre) {

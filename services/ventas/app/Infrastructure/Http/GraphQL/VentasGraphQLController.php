@@ -5,6 +5,7 @@ namespace App\Infrastructure\Http\GraphQL;
 use App\UseCases\CompensarVentaUseCase;
 use App\UseCases\ConfirmarVentaUseCase;
 use App\UseCases\ConsultarVentasUseCase;
+use App\UseCases\GenerarComprobanteUseCase;
 use App\UseCases\ObtenerReporteVentasUseCase;
 use App\UseCases\RegistrarVentaOfflineUseCase;
 use GraphQL\GraphQL;
@@ -26,7 +27,8 @@ class VentasGraphQLController
         private readonly ConfirmarVentaUseCase $confirmarUC,
         private readonly CompensarVentaUseCase $compensarUC,
         private readonly ObtenerReporteVentasUseCase $reporteUC,
-        private readonly ConsultarVentasUseCase $consultarUC
+        private readonly ConsultarVentasUseCase $consultarUC,
+        private readonly ?GenerarComprobanteUseCase $comprobanteUC = null
     ) {}
 
     public function handle(string $query, array $variables = [], ?string $operationName = null): array
@@ -83,6 +85,15 @@ class VentasGraphQLController
             'venta' => function ($root, array $args) {
                 $dto = $this->consultarUC->obtenerPorId($args['id']);
                 return $dto ? self::aGraphQL($dto->toArray()) : null;
+            },
+
+            'comprobanteVenta' => function ($root, array $args) {
+                if ($this->comprobanteUC === null) {
+                    throw new \DomainException('El comprobante no está disponible en este despliegue');
+                }
+                $comprobante = $this->comprobanteUC->execute($args['ventaId'])->toArray();
+                $comprobante['items'] = array_map(self::conReferenciaProducto(...), $comprobante['items']);
+                return $comprobante;
             },
 
             'reporteVentasSemanales' => function ($root, array $args) {

@@ -89,9 +89,9 @@ DynamoDB no requiere script de inicialización: Compras crea sus tablas al arran
 
 | Comando | Qué prueba | Necesita el stack |
 | --- | --- | --- |
-| `npm run test:inventario` | 34 tests JUnit: dominio (FEFO), saga, GraphQL + Federation, consumidor AMQP, ArchUnit; 3 de integración con PostgreSQL real (Testcontainers, se omiten sin Docker) | No |
-| `npm run test:compras` | 42 tests: agregados `SagaVenta` y `OrdenDeCompra`, orquestador (borrador, compensación en los tres servicios, rechazo, reentregas, recuperación tras caída), aprobación fuera de la saga, Circuit Breaker, CU-02, subgrafo | No |
-| `npm run test:ventas` | 20 tests PHPUnit: transiciones, outbox, relay, comandos de la saga, carrera de reintentos, GraphQL | No |
+| `npm run test:inventario` | 43 tests JUnit: dominio (FEFO), saga, recepción de mercadería, GraphQL + Federation, consumidor AMQP, ArchUnit; 3 de integración con PostgreSQL real (Testcontainers, se omiten sin Docker) | No |
+| `npm run test:compras` | 51 tests: agregados `SagaVenta`, `OrdenDeCompra` y `Proveedor`, recepción de mercadería, orquestador (borrador, compensación en los tres servicios, rechazo, reentregas, recuperación tras caída), aprobación fuera de la saga, Circuit Breaker, CU-02, subgrafo | No |
+| `npm run test:ventas` | 36 tests PHPUnit: transiciones, outbox, relay, comandos de la saga, carrera de reintentos, comprobante y total en letras, GraphQL | No |
 | `npm run test:ia` | 17 tests del servidor MCP (protocolo, herramientas, agente, stdio) + 17 de models-service | No |
 | `npm run test:arquitectura` | dependency-cruiser (Compras) y Deptrac (Ventas) | No |
 | `npm run graphql:check` | Los SDL de los servicios coinciden con `contracts/` y el supergrafo compone | No |

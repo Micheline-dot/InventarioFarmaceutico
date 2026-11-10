@@ -22,7 +22,8 @@ export const Comandos = {
   RECHAZAR_VENTA: "saga.rechazar.venta",
   ORDEN_BORRADOR_CREADA: "orden.borrador_creada",
   ORDEN_GENERADA: "orden.generada",
-  ORDEN_FALLIDA: "orden.fallida"
+  ORDEN_FALLIDA: "orden.fallida",
+  ORDEN_RECIBIDA: "orden.recibida"
 } as const;
 
 export interface VentaIniciadaEvent {

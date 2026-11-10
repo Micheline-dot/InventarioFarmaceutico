@@ -13,6 +13,8 @@ import com.farmacia.inventario.domain.port.in.ConsultarReservasUseCase;
 import com.farmacia.inventario.domain.port.in.ConsultarStockUseCase;
 import com.farmacia.inventario.domain.port.in.LiberarReservaUseCase;
 import com.farmacia.inventario.domain.port.in.ReservarStockUseCase;
+import com.farmacia.inventario.domain.port.in.RegistrarRecepcionUseCase;
+import com.farmacia.inventario.domain.model.LoteRecibido;
 import com.farmacia.inventario.domain.port.out.EventPublisherPort;
 import com.farmacia.inventario.domain.port.out.LoteRepositoryPort;
 import com.farmacia.inventario.domain.port.out.ProductoRepositoryPort;
@@ -42,7 +44,8 @@ public class InventarioApplicationService implements
         ConfirmarReservaUseCase,
         ConsultarReservasUseCase,
         ActualizarStockDeltaUseCase,
-        AdministrarProductoUseCase {
+        AdministrarProductoUseCase,
+        RegistrarRecepcionUseCase {
 
     private final ProductoRepositoryPort productoRepo;
     private final LoteRepositoryPort loteRepo;
@@ -389,5 +392,24 @@ public class InventarioApplicationService implements
         eventPublisher.publish("lote.creado", event);
 
         return loteGuardado;
+    }
+
+    /**
+     * Recepción de mercadería (evento {@code orden.recibida} de Compras). Todo
+     * en una transacción: o entran todos los lotes de la orden o ninguno.
+     */
+    @Override
+    public int registrarRecepcion(String ordenId, List<LoteRecibido> lotesRecibidos) {
+        int creados = 0;
+        for (LoteRecibido recibido : lotesRecibidos) {
+            boolean yaRegistrado = loteRepo.findByProductoId(recibido.productoId()).stream()
+                    .anyMatch(l -> l.getNumeroLote().equalsIgnoreCase(recibido.numeroLote()));
+            if (yaRegistrado) {
+                continue; // reentrega del evento: el lote ya sumó su stock
+            }
+            registrarLote(recibido.productoId(), recibido.numeroLote(), recibido.fechaVencimiento(), recibido.cantidad());
+            creados++;
+        }
+        return creados;
     }
 }

@@ -7,6 +7,10 @@ import { GraphQLError } from "graphql";
 import { CrearOrdenCompraHandler } from "../../application/commands/CrearOrdenCompraCommand";
 import { AprobarOrdenCompraHandler, OrdenNoAprobableError } from "../../application/commands/AprobarOrdenCompraHandler";
 import { OrdenDeCompra } from "../../domain/aggregates/OrdenDeCompra";
+import { Proveedor } from "../../domain/aggregates/Proveedor";
+import { ProveedoresHandler, SolicitudInvalidaError } from "../../application/commands/ProveedoresHandler";
+import { RecibirOrdenCompraHandler } from "../../application/commands/RecibirOrdenCompraHandler";
+import { IProveedorRepository } from "../../domain/repositories/IProveedorRepository";
 import { SagaVenta } from "../../domain/aggregates/SagaVenta";
 import { IIdempotenciaRepository } from "../../domain/repositories/IIdempotenciaRepository";
 import { IOrdenCompraRepository } from "../../domain/repositories/IOrdenCompraRepository";
@@ -23,6 +27,21 @@ export interface DependenciasSubgrafo {
   sagaRepo: ISagaVentaRepository;
   aprobarOrden: AprobarOrdenCompraHandler;
   circuitoProveedor: () => InstantaneaCircuito;
+  proveedorRepo: IProveedorRepository;
+  proveedores: ProveedoresHandler;
+  recibirOrden: RecibirOrdenCompraHandler;
+}
+
+/** Errores de regla de negocio: llegan legibles al cliente como BAD_USER_INPUT. */
+async function comoSolicitud<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof SolicitudInvalidaError || err instanceof OrdenNoAprobableError) {
+      throw new GraphQLError(err.message, { extensions: { code: "BAD_USER_INPUT" } });
+    }
+    throw err;
+  }
 }
 
 export function createComprasSubgraphServer(dep: DependenciasSubgrafo): ApolloServer {
@@ -46,7 +65,13 @@ export function createComprasSubgraphServer(dep: DependenciasSubgrafo): ApolloSe
       },
       sagasVenta: async (_: unknown, args: { limite?: number }) =>
         (await sagaRepo.findRecent(args.limite ?? 20)).map(mapSaga),
-      estadoProveedor: () => dep.circuitoProveedor()
+      estadoProveedor: () => dep.circuitoProveedor(),
+      proveedores: async (_: unknown, args: { soloActivos?: boolean }) =>
+        (await dep.proveedorRepo.findAll()).filter(p => !args.soloActivos || p.estaActivo()).map(mapProveedor),
+      proveedor: async (_: unknown, args: { id: string }) => {
+        const p = await dep.proveedorRepo.findById(args.id);
+        return p ? mapProveedor(p) : null;
+      }
     },
     Mutation: {
       crearOrdenCompra: async (_: unknown, args: any) => mapOrden(await crearOrden.execute({
@@ -54,17 +79,20 @@ export function createComprasSubgraphServer(dep: DependenciasSubgrafo): ApolloSe
         proveedorNombre: args.proveedorNombre,
         detalles: args.detalles
       })),
-      aprobarOrdenCompra: async (_: unknown, args: { id: string }) => {
-        try {
-          const r = await dep.aprobarOrden.execute(args.id);
-          return { orden: mapOrden(r.orden), aprobada: r.aprobada, error: r.error ?? null };
-        } catch (err) {
-          if (err instanceof OrdenNoAprobableError) {
-            throw new GraphQLError(err.message, { extensions: { code: "BAD_USER_INPUT" } });
-          }
-          throw err;
-        }
-      },
+      aprobarOrdenCompra: (_: unknown, args: { id: string }) => comoSolicitud(async () => {
+        const r = await dep.aprobarOrden.execute(args.id);
+        return { orden: mapOrden(r.orden), aprobada: r.aprobada, error: r.error ?? null };
+      }),
+      asignarProveedorOrden: (_: unknown, args: { ordenId: string; proveedorId: string }) =>
+        comoSolicitud(async () => mapOrden(await dep.proveedores.asignarAOrden(args.ordenId, args.proveedorId))),
+      recibirOrdenCompra: (_: unknown, args: { id: string; lotes: any[] }) =>
+        comoSolicitud(async () => mapOrden(await dep.recibirOrden.execute(args.id, args.lotes))),
+      registrarProveedor: (_: unknown, args: { input: any }) =>
+        comoSolicitud(async () => mapProveedor(await dep.proveedores.registrar(args.input))),
+      actualizarProveedor: (_: unknown, args: { id: string; input: any }) =>
+        comoSolicitud(async () => mapProveedor(await dep.proveedores.actualizar(args.id, args.input))),
+      cambiarEstadoProveedor: (_: unknown, args: { id: string; activo: boolean }) =>
+        comoSolicitud(async () => mapProveedor(await dep.proveedores.cambiarEstado(args.id, args.activo))),
       verificarIdempotencia: async (_: unknown, args: { clave: string }) =>
         idempotenciaRepo.registrarSiNoExiste(new ClaveIdempotencia(args.clave), JSON.stringify({ verified: true }))
     },
@@ -76,6 +104,9 @@ export function createComprasSubgraphServer(dep: DependenciasSubgrafo): ApolloSe
     },
     DetalleOrden: {
       producto: (d: { productoId: string }) => referenciaProducto(d.productoId)
+    },
+    LoteRecibido: {
+      producto: (l: { productoId: string }) => referenciaProducto(l.productoId)
     },
     ItemSaga: {
       producto: (i: { productoId: string }) => referenciaProducto(i.productoId)
@@ -105,8 +136,15 @@ function mapOrden(o: OrdenDeCompra) {
     motivoAnulacion: o.getMotivoAnulacion() ?? null,
     confirmacionProveedor: o.getConfirmacionProveedor() ?? null,
     ultimoError: o.getUltimoError() ?? null,
+    fechaRecepcion: o.getFechaRecepcion()?.toISOString() ?? null,
+    lotesRecibidos: o.getLotesRecibidos(),
     detalles: o.getDetalles()
   };
+}
+
+function mapProveedor(p: Proveedor) {
+  const d = p.datos();
+  return { ...d, id: d.proveedorId, contacto: d.contacto ?? null, telefono: d.telefono ?? null, email: d.email ?? null };
 }
 
 function mapSaga(s: SagaVenta) {

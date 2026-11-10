@@ -10,6 +10,7 @@ use App\Presenters\VentaPresenter;
 use App\UseCases\CompensarVentaUseCase;
 use App\UseCases\ConfirmarVentaUseCase;
 use App\UseCases\ConsultarVentasUseCase;
+use App\UseCases\GenerarComprobanteUseCase;
 use App\UseCases\ObtenerReporteVentasUseCase;
 use App\UseCases\RegistrarVentaOfflineUseCase;
 
@@ -42,7 +43,8 @@ try {
         new ConfirmarVentaUseCase($repo, $presenter),
         new CompensarVentaUseCase($repo, $presenter),
         new ObtenerReporteVentasUseCase($repo),
-        new ConsultarVentasUseCase($repo, $presenter)
+        new ConsultarVentasUseCase($repo, $presenter),
+        new GenerarComprobanteUseCase($repo)
     );
 
     $input = json_decode(file_get_contents('php://input') ?: '', true) ?? [];

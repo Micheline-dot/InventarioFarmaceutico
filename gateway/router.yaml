@@ -23,6 +23,13 @@ health_check:
 sandbox:
   enabled: true
 
+# Por defecto el router reemplaza los mensajes de los subgrafos por "Subgraph
+# errors redacted". Aquí se propagan: los subgrafos solo exponen el texto de
+# las reglas de negocio (total que no cuadra, NIT inválido, venta sin
+# comprobante) y ocultan los fallos técnicos, así que el cajero ve el motivo real.
+include_subgraph_errors:
+  all: true
+
 homepage:
   enabled: false
 

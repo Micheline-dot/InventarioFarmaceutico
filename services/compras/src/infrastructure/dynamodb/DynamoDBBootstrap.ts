@@ -4,6 +4,8 @@ import {
   DescribeTableCommand,
   UpdateTimeToLiveCommand
 } from "@aws-sdk/client-dynamodb";
+import { Proveedor } from "../../domain/aggregates/Proveedor";
+import { DynamoDBProveedorRepository, PROVEEDORES_SEMILLA, TABLA_PROVEEDORES } from "./DynamoDBProveedorRepository";
 
 /**
  * Crea las tablas que Compras necesita si todavía no existen.
@@ -70,6 +72,19 @@ async function crearTablaSagas(client: DynamoDBClient): Promise<void> {
   console.log(`[Compras] Tabla ${TABLA_SAGAS} creada.`);
 }
 
+async function crearTablaProveedores(client: DynamoDBClient): Promise<void> {
+  await client.send(new CreateTableCommand({
+    TableName: TABLA_PROVEEDORES,
+    KeySchema: [{ AttributeName: "proveedor_id", KeyType: "HASH" }],
+    AttributeDefinitions: [{ AttributeName: "proveedor_id", AttributeType: "S" }],
+    BillingMode: "PAY_PER_REQUEST"
+  }));
+  // Datos de demostración: la tabla recién creada arranca con tres droguerías.
+  const repo = new DynamoDBProveedorRepository(client);
+  for (const datos of PROVEEDORES_SEMILLA) await repo.save(Proveedor.registrar(datos));
+  console.log(`[Compras] Tabla ${TABLA_PROVEEDORES} creada con ${PROVEEDORES_SEMILLA.length} proveedores de demostración.`);
+}
+
 export async function asegurarEsquemaDynamoDB(client: DynamoDBClient): Promise<void> {
   if (!await existeTabla(client, TABLA_IDEMPOTENCIA)) {
     await crearTablaIdempotencia(client);
@@ -79,6 +94,9 @@ export async function asegurarEsquemaDynamoDB(client: DynamoDBClient): Promise<v
   }
   if (!await existeTabla(client, TABLA_SAGAS)) {
     await crearTablaSagas(client);
+  }
+  if (!await existeTabla(client, TABLA_PROVEEDORES)) {
+    await crearTablaProveedores(client);
   }
   console.log("[Compras] Esquema de DynamoDB verificado.");
 }

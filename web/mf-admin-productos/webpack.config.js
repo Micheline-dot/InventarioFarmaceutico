@@ -33,7 +33,8 @@ module.exports = {
       name: "mf_productos",
       filename: "remoteEntry.js",
       exposes: {
-        "./AdminProductosApp": "./src/AdminProductosApp.jsx"
+        "./AdminProductosApp": "./src/AdminProductosApp.jsx",
+        "./ComprasApp": "./src/ComprasApp.jsx"
       },
       shared: {
         react: { singleton: true, requiredVersion: "^18.2.0" },

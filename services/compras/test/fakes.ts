@@ -6,6 +6,8 @@ import { IIdempotenciaRepository } from "../src/domain/repositories/IIdempotenci
 import { IOrdenCompraRepository } from "../src/domain/repositories/IOrdenCompraRepository";
 import { ISagaVentaRepository } from "../src/domain/repositories/ISagaVentaRepository";
 import { ClaveIdempotencia } from "../src/domain/value-objects/ClaveIdempotencia";
+import { DatosProveedor, Proveedor } from "../src/domain/aggregates/Proveedor";
+import { IProveedorRepository } from "../src/domain/repositories/IProveedorRepository";
 import { Cantidad } from "../src/domain/value-objects/Cantidad";
 import { EstadoOrden } from "../src/domain/value-objects/EstadoOrden";
 import { PrecioUnitario } from "../src/domain/value-objects/PrecioUnitario";
@@ -66,7 +68,7 @@ function copiarOrden(o: OrdenDeCompra): OrdenDeCompra {
     ordenId: o.getOrdenId(), proveedorId: o.getProveedorId(), proveedorNombre: o.getProveedorNombre(),
     estado: o.getEstado(), fechaEmision: o.getFechaEmision(), ventaOrigenId: o.getVentaOrigenId(),
     motivoAnulacion: o.getMotivoAnulacion(), confirmacionProveedor: o.getConfirmacionProveedor(),
-    ultimoError: o.getUltimoError(),
+    ultimoError: o.getUltimoError(), fechaRecepcion: o.getFechaRecepcion(), lotesRecibidos: [...o.getLotesRecibidos()],
     detalles: o.getDetalles().map(d => ({
       productoId: d.productoId, cantidad: new Cantidad(d.cantidad), costoUnitario: new PrecioUnitario(d.costoUnitario)
     }))
@@ -100,4 +102,14 @@ export class ProveedorFalso implements IProveedorGateway {
     if (this.falla) throw new ProveedorNoDisponibleError("HTTP_503", "servicio no disponible");
     return `CONF-${orden.getOrdenId()}`;
   }
+}
+
+export class ProveedoresEnMemoria implements IProveedorRepository {
+  public readonly filas = new Map<string, DatosProveedor>();
+  async save(p: Proveedor): Promise<void> { this.filas.set(p.getId(), { ...p.datos() }); }
+  async findById(id: string): Promise<Proveedor | null> {
+    const d = this.filas.get(id);
+    return d ? Proveedor.rehidratar({ ...d }) : null;
+  }
+  async findAll(): Promise<Proveedor[]> { return [...this.filas.values()].map(d => Proveedor.rehidratar({ ...d })); }
 }

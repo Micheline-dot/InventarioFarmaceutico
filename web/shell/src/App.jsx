@@ -6,6 +6,7 @@ const GATEWAY_URL = window.FARMA_GATEWAY_URL || "http://localhost:4000/graphql";
 // Remotos React cargados por Module Federation.
 const PosApp = React.lazy(() => import("mf_ventas/PosApp"));
 const AdminProductosApp = React.lazy(() => import("mf_productos/AdminProductosApp"));
+const ComprasApp = React.lazy(() => import("mf_productos/ComprasApp"));
 
 /**
  * Si un remoto no está levantado, se dice claramente cuál y cómo arrancarlo.
@@ -59,6 +60,7 @@ const PESTANAS = [
   { id: "ventas", titulo: "🛒 Punto de Venta", tecnologia: "React · IndexedDB" },
   { id: "inventario", titulo: "📦 Lotes y Stock", tecnologia: "Angular · Web Component" },
   { id: "productos", titulo: "📋 Adm. Productos", tecnologia: "React" },
+  { id: "compras", titulo: "🛒 Compras", tecnologia: "React" },
   { id: "voz", titulo: "🎙️ Reportes por Voz", tecnologia: "Agente IA · MCP" }
 ];
 
@@ -93,7 +95,7 @@ export default function App() {
         ))}
       </nav>
 
-      <main style={{ padding: 24, maxWidth: 1200, margin: "0 auto" }}>
+      <main style={{ padding: 24, maxWidth: 1440, margin: "0 auto" }}>
         <div style={{ background: "white", padding: 20, borderRadius: 8 }}>
           {activa === "ventas" && (
             <LimiteRemoto key="ventas" nombre="Punto de Venta (mf-ventas)" comando="cd web/mf-ventas && npm start   # puerto 3002">
@@ -108,6 +110,11 @@ export default function App() {
           {activa === "productos" && (
             <LimiteRemoto key="productos" nombre="Administración de productos (mf-admin-productos)" comando="cd web/mf-admin-productos && npm start   # puerto 3003">
               <React.Suspense fallback={<p>Cargando módulo de productos…</p>}><AdminProductosApp /></React.Suspense>
+            </LimiteRemoto>
+          )}
+          {activa === "compras" && (
+            <LimiteRemoto key="compras" nombre="Compras y proveedores (mf-admin-productos)" comando="cd web/mf-admin-productos && npm start   # puerto 3003">
+              <React.Suspense fallback={<p>Cargando Compras…</p>}><ComprasApp /></React.Suspense>
             </LimiteRemoto>
           )}
           {activa === "voz" && <VoiceReporter />}

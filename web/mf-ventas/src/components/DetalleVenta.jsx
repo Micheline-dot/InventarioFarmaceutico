@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { gql, DETALLE_VENTA } from "../api";
 import { COLOR_ESTADO, dinero } from "../estilos";
 import { FotoProducto } from "./TarjetaProducto";
+import Comprobante from "./Comprobante";
 
 const NOMBRE_PASO = {
   INICIO: "Venta recibida",
@@ -20,6 +21,7 @@ const fecha = (iso) => (iso ? new Date(iso).toLocaleString("es-BO", { dateStyle:
 export default function DetalleVenta({ ventaId, imagenes, onCerrar }) {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
+  const [verComprobante, setVerComprobante] = useState(false);
 
   useEffect(() => {
     let vigente = true;
@@ -66,7 +68,15 @@ export default function DetalleVenta({ ventaId, imagenes, onCerrar }) {
 
         {error && <p className="pos-aviso" style={{ background: "#ffebee" }}>No se pudo cargar la venta: {error}</p>}
 
-        {venta && (
+        {verComprobante && <div style={{ marginTop: 14 }}><Comprobante ventaId={ventaId} onVolver={() => setVerComprobante(false)} /></div>}
+
+        {venta && !verComprobante && venta.estado === "CONFIRMADA" && (
+          <div style={{ textAlign: "right", marginTop: 10 }}>
+            <button type="button" className="pos-boton" style={{ background: "var(--verde)" }} onClick={() => setVerComprobante(true)}>🧾 Comprobante</button>
+          </div>
+        )}
+
+        {venta && !verComprobante && (
           <>
             {venta.motivo && <p className="pos-aviso" style={{ background: "#fff3e0" }}>{venta.motivo}</p>}
 

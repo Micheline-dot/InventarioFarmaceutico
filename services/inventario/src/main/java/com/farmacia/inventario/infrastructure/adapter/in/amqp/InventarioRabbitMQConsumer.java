@@ -4,6 +4,8 @@ import com.farmacia.inventario.application.service.ParticipanteSagaVenta;
 import com.farmacia.inventario.domain.model.LineaReserva;
 import com.farmacia.inventario.domain.port.in.ConfirmarReservaUseCase;
 import com.farmacia.inventario.domain.port.in.LiberarReservaUseCase;
+import com.farmacia.inventario.domain.port.in.RegistrarRecepcionUseCase;
+import com.farmacia.inventario.domain.model.LoteRecibido;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -15,6 +17,8 @@ import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -49,16 +53,19 @@ public class InventarioRabbitMQConsumer {
     private final ParticipanteSagaVenta participanteSaga;
     private final LiberarReservaUseCase liberarUseCase;
     private final ConfirmarReservaUseCase confirmarUseCase;
+    private final RegistrarRecepcionUseCase recepcionUseCase;
     private final ObjectMapper objectMapper;
 
     public InventarioRabbitMQConsumer(
             ParticipanteSagaVenta participanteSaga,
             LiberarReservaUseCase liberarUseCase,
             ConfirmarReservaUseCase confirmarUseCase,
+            RegistrarRecepcionUseCase recepcionUseCase,
             ObjectMapper objectMapper) {
         this.participanteSaga = participanteSaga;
         this.liberarUseCase = liberarUseCase;
         this.confirmarUseCase = confirmarUseCase;
+        this.recepcionUseCase = recepcionUseCase;
         this.objectMapper = objectMapper;
     }
 
@@ -106,6 +113,41 @@ public class InventarioRabbitMQConsumer {
 
         int confirmadas = confirmarUseCase.confirmarReservasDeVenta(ventaId);
         log.info("Venta {} confirmada: {} reservas pasan a CONFIRMADA", ventaId, confirmadas);
+    }
+
+    /**
+     * Evento {@code orden.recibida} (fuera de la saga): Compras recibió la
+     * mercadería de una orden aprobada y cada línea entra como lote nuevo.
+     */
+    @RabbitListener(queues = "${farmacia.rabbitmq.queue.recepcion:inventario.recepcion}")
+    public void handleRecepcion(Message message) {
+        JsonNode root = leer(message);
+        String ordenId = root.path("ordenId").asText("");
+        JsonNode lineas = root.path("lotes");
+        if (ordenId.isBlank() || !lineas.isArray() || lineas.isEmpty()) {
+            throw new AmqpRejectAndDontRequeueException("Recepción sin ordenId o sin lotes: " + root);
+        }
+
+        List<LoteRecibido> lotes = new ArrayList<>();
+        try {
+            for (JsonNode l : lineas) {
+                lotes.add(new LoteRecibido(
+                        UUID.fromString(l.path("productoId").asText()),
+                        l.path("numeroLote").asText(),
+                        LocalDate.parse(l.path("fechaVencimiento").asText()),
+                        l.path("cantidad").asInt()));
+            }
+        } catch (IllegalArgumentException | DateTimeParseException e) {
+            throw new AmqpRejectAndDontRequeueException("Línea inválida en la recepción de " + ordenId + ": " + e.getMessage(), e);
+        }
+
+        try {
+            int creados = recepcionUseCase.registrarRecepcion(ordenId, lotes);
+            log.info("Recepción de la orden {}: {} lote(s) nuevo(s) de {} línea(s)", ordenId, creados, lotes.size());
+        } catch (IllegalArgumentException e) {
+            // Producto inexistente o vencimiento pasado: reintentar no lo arregla.
+            throw new AmqpRejectAndDontRequeueException("Recepción de " + ordenId + " rechazada: " + e.getMessage(), e);
+        }
     }
 
     private JsonNode leer(Message message) {

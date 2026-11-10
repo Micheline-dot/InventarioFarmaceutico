@@ -21,6 +21,17 @@ export interface DatosOrden {
   confirmacionProveedor?: string;
   /** Último intento de aprobación fallido; la orden sigue en BORRADOR. */
   ultimoError?: string;
+  fechaRecepcion?: Date;
+  lotesRecibidos?: LoteRecibido[];
+}
+
+/** Mercadería que llegó del proveedor: se convierte en un lote de Inventario. */
+export interface LoteRecibido {
+  productoId: string;
+  numeroLote: string;
+  /** AAAA-MM-DD */
+  fechaVencimiento: string;
+  cantidad: number;
 }
 
 /**
@@ -86,9 +97,40 @@ export class OrdenDeCompra {
     return true;
   }
 
-  public marcarEntregada(): void {
-    this.exigir(EstadoOrden.APROBADA, "marcar como entregada");
+  /** El responsable puede cambiar de droguería mientras la orden es un borrador. */
+  public asignarProveedor(proveedorId: string, proveedorNombre: string): void {
+    this.exigir(EstadoOrden.BORRADOR, "cambiar el proveedor de");
+    this.d.proveedorId = proveedorId;
+    this.d.proveedorNombre = proveedorNombre;
+  }
+
+  /**
+   * Recepción de mercadería: solo de una orden APROBADA, solo de productos que
+   * la orden pidió, y cada línea con su lote, vencimiento futuro y cantidad.
+   * La orden pasa a ENTREGADA (idempotente si se repite con la misma recepción).
+   */
+  public registrarRecepcion(lotes: LoteRecibido[], hoy: string, ahora: Date = new Date()): boolean {
+    if (this.d.estado === EstadoOrden.ENTREGADA) return false;
+    this.exigir(EstadoOrden.APROBADA, "recibir la mercadería de");
+    if (!lotes?.length) throw new Error("La recepción necesita al menos un lote");
+
+    const pedidos = new Set(this.d.detalles.map(x => x.productoId));
+    const vistos = new Set<string>();
+    for (const l of lotes) {
+      if (!pedidos.has(l.productoId)) throw new Error(`El producto ${l.productoId} no figura en la orden ${this.d.ordenId}`);
+      if (!l.numeroLote?.trim()) throw new Error("Cada línea recibida necesita un número de lote");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(l.fechaVencimiento)) throw new Error(`Fecha de vencimiento inválida: ${l.fechaVencimiento}`);
+      if (l.fechaVencimiento <= hoy) throw new Error(`El lote ${l.numeroLote} ya está vencido o vence hoy`);
+      if (!Number.isInteger(l.cantidad) || l.cantidad <= 0) throw new Error(`Cantidad inválida para el lote ${l.numeroLote}`);
+      const clave = `${l.productoId}|${l.numeroLote.trim().toUpperCase()}`;
+      if (vistos.has(clave)) throw new Error(`El lote ${l.numeroLote} está repetido`);
+      vistos.add(clave);
+    }
+
     this.d.estado = EstadoOrden.ENTREGADA;
+    this.d.fechaRecepcion = ahora;
+    this.d.lotesRecibidos = lotes.map(l => ({ ...l, numeroLote: l.numeroLote.trim() }));
+    return true;
   }
 
   public calcularMontoTotal(): number {
@@ -111,6 +153,8 @@ export class OrdenDeCompra {
   public getMotivoAnulacion(): string | undefined { return this.d.motivoAnulacion; }
   public getConfirmacionProveedor(): string | undefined { return this.d.confirmacionProveedor; }
   public getUltimoError(): string | undefined { return this.d.ultimoError; }
+  public getFechaRecepcion(): Date | undefined { return this.d.fechaRecepcion; }
+  public getLotesRecibidos(): ReadonlyArray<LoteRecibido> { return this.d.lotesRecibidos ?? []; }
   public getDetalles(): ReadonlyArray<IDetalleOrdenSafe> {
     return this.d.detalles.map(x => ({
       productoId: x.productoId,

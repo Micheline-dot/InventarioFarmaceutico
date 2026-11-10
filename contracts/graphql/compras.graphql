@@ -27,7 +27,29 @@ type OrdenDeCompra @key(fields: "id") {
   confirmacionProveedor: String
   # Último intento de aprobación fallido (la orden sigue en BORRADOR).
   ultimoError: String
+  # Recepción de mercadería (estado ENTREGADA).
+  fechaRecepcion: String
+  lotesRecibidos: [LoteRecibido!]!
   detalles: [DetalleOrden!]!
+}
+
+type LoteRecibido {
+  productoId: String!
+  producto: Producto!
+  numeroLote: String!
+  fechaVencimiento: String!
+  cantidad: Int!
+}
+
+type Proveedor {
+  id: ID!
+  nombre: String!
+  nit: String!
+  contacto: String
+  telefono: String
+  email: String
+  diasEntrega: Int!
+  activo: Boolean!
 }
 
 type ResultadoAprobacion {
@@ -91,6 +113,25 @@ type Query {
   sagaVenta(ventaId: ID!): SagaVenta
   sagasVenta(limite: Int): [SagaVenta!]!
   estadoProveedor: EstadoCircuito!
+  proveedores(soloActivos: Boolean): [Proveedor!]!
+  proveedor(id: ID!): Proveedor
+}
+
+input ProveedorInput {
+  nombre: String!
+  nit: String!
+  contacto: String
+  telefono: String
+  email: String
+  diasEntrega: Int!
+}
+
+input LoteRecibidoInput {
+  productoId: String!
+  numeroLote: String!
+  # AAAA-MM-DD
+  fechaVencimiento: String!
+  cantidad: Int!
 }
 
 input DetalleOrdenInput {
@@ -108,5 +149,13 @@ type Mutation {
   # El responsable aprueba un borrador: recién aquí se llama al proveedor
   # (fuera de la saga). Si falla, la orden sigue en BORRADOR con su error.
   aprobarOrdenCompra(id: ID!): ResultadoAprobacion!
+  # Cambia la droguería de un borrador (solo proveedores activos).
+  asignarProveedorOrden(ordenId: ID!, proveedorId: ID!): OrdenDeCompra!
+  # Recepción de mercadería de una orden APROBADA: pasa a ENTREGADA y publica
+  # orden.recibida para que Inventario cree los lotes.
+  recibirOrdenCompra(id: ID!, lotes: [LoteRecibidoInput!]!): OrdenDeCompra!
+  registrarProveedor(input: ProveedorInput!): Proveedor!
+  actualizarProveedor(id: ID!, input: ProveedorInput!): Proveedor!
+  cambiarEstadoProveedor(id: ID!, activo: Boolean!): Proveedor!
   verificarIdempotencia(clave: String!): Boolean!
 }

@@ -23,6 +23,14 @@ export async function gql(query, variables = {}) {
 export const CATALOGO = `{ productos { id codigoBarras nombreComercial principioActivo concentracion requiereReceta stockTotal stockMinimo
   lotes { numeroLote fechaVencimiento stockDisponible } } }`;
 
+export const COMPROBANTE = `query($id: ID!) {
+  comprobanteVenta(ventaId: $id) {
+    numero numeroTicket fechaEmision subtotalSinIva iva total totalLiteral codigoControl medicoMatricula leyenda
+    emisor { razonSocial nit direccion }
+    items { productoId descripcion cantidad precioUnitario subtotal producto { nombreComercial } }
+  }
+}`;
+
 export const VENTAS_RECIENTES = `{ ventas { id numeroTicket fechaEmision estado total items { cantidad } } }`;
 
 export const DETALLE_VENTA = `query($id: ID!) {

@@ -25,6 +25,10 @@ export class DynamoDBOrdenRepository implements IOrdenCompraRepository {
     agregar("motivo_anulacion", orden.getMotivoAnulacion());
     agregar("confirmacion_proveedor", orden.getConfirmacionProveedor());
     agregar("ultimo_error", orden.getUltimoError());
+    agregar("fecha_recepcion", orden.getFechaRecepcion()?.toISOString());
+    if (orden.getLotesRecibidos().length > 0) {
+      opcionales.lotes_recibidos = { S: JSON.stringify(orden.getLotesRecibidos()) };
+    }
 
     await this.client.send(new PutItemCommand({
       TableName: this.tableName,
@@ -87,7 +91,9 @@ export class DynamoDBOrdenRepository implements IOrdenCompraRepository {
       // motivo_cancelacion: nombre usado por versiones anteriores.
       motivoAnulacion: item.motivo_anulacion?.S ?? item.motivo_cancelacion?.S,
       confirmacionProveedor: item.confirmacion_proveedor?.S,
-      ultimoError: item.ultimo_error?.S
+      ultimoError: item.ultimo_error?.S,
+      fechaRecepcion: item.fecha_recepcion?.S ? new Date(item.fecha_recepcion.S) : undefined,
+      lotesRecibidos: item.lotes_recibidos?.S ? JSON.parse(item.lotes_recibidos.S) : undefined
     });
   }
 }

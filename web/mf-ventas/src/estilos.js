@@ -80,4 +80,4 @@ export function colorDe(texto) {
   return `hsl(${h} 55% 45%)`;
 }
 
-export const dinero = (n) => `$${Number(n || 0).toFixed(2)}`;
+export const dinero = (n) => `Bs ${Number(n || 0).toFixed(2)}`;

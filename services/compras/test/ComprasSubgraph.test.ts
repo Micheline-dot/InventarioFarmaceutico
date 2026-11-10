@@ -4,12 +4,18 @@ import { createComprasSubgraphServer } from "../src/infrastructure/graphql/Compr
 import { AprobarOrdenCompraHandler } from "../src/application/commands/AprobarOrdenCompraHandler";
 import { SagaVenta } from "../src/domain/aggregates/SagaVenta";
 import { CircuitBreaker } from "../src/infrastructure/resiliencia/CircuitBreaker";
-import { IdempotenciaEnMemoria, OrdenesEnMemoria, ProveedorFalso, PublisherEspia, SagasEnMemoria } from "./fakes";
+import { IdempotenciaEnMemoria, OrdenesEnMemoria, ProveedorFalso, ProveedoresEnMemoria, PublisherEspia, SagasEnMemoria } from "./fakes";
+import { ProveedoresHandler } from "../src/application/commands/ProveedoresHandler";
+import { RecibirOrdenCompraHandler } from "../src/application/commands/RecibirOrdenCompraHandler";
 
 function crearServidor(opciones: { sagas?: SagasEnMemoria; ordenes?: OrdenesEnMemoria; proveedor?: ProveedorFalso } = {}) {
   const ordenRepo = opciones.ordenes ?? new OrdenesEnMemoria();
   const circuito = new CircuitBreaker({ nombre: "proveedor", umbralFallos: 3, esperaMs: 1000, timeoutMs: 500 });
+  const proveedorRepo = new ProveedoresEnMemoria();
   return createComprasSubgraphServer({
+    proveedorRepo,
+    proveedores: new ProveedoresHandler(proveedorRepo, ordenRepo),
+    recibirOrden: new RecibirOrdenCompraHandler(ordenRepo, new PublisherEspia()),
     ordenRepo,
     idempotenciaRepo: new IdempotenciaEnMemoria(),
     sagaRepo: opciones.sagas ?? new SagasEnMemoria(),
@@ -71,5 +77,21 @@ describe("Subgrafo GraphQL de Compras", () => {
   test("estadoProveedor expone el Circuit Breaker", async () => {
     const data = await ejecutar(crearServidor(), "{ estadoProveedor { nombre estado fallosConsecutivos umbralFallos } }");
     assert.deepEqual(data.estadoProveedor, { nombre: "proveedor", estado: "CERRADO", fallosConsecutivos: 0, umbralFallos: 3 });
+  });
+
+  test("proveedores: alta, listado y errores de negocio legibles", async () => {
+    const server = crearServidor();
+    const { registrarProveedor: p } = await ejecutar(server, `mutation {
+      registrarProveedor(input: { nombre: "Droguería Norte", nit: "123456789", diasEntrega: 3 }) { id nombre activo }
+    }`);
+    assert.deepEqual(p, { id: "PROV-DROGUERIA-NORTE", nombre: "Droguería Norte", activo: true });
+
+    const res = await server.executeOperation({ query: `mutation {
+      registrarProveedor(input: { nombre: "Sin NIT", nit: "12", diasEntrega: 3 }) { id } }` });
+    assert.equal(res.body.kind, "single");
+    if (res.body.kind === "single") {
+      assert.match(String(res.body.singleResult.errors?.[0].message), /NIT/);
+      assert.equal(res.body.singleResult.errors?.[0].extensions?.code, "BAD_USER_INPUT");
+    }
   });
 });

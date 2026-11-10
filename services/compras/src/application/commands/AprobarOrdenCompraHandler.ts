@@ -1,5 +1,6 @@
 import { OrdenDeCompra } from "../../domain/aggregates/OrdenDeCompra";
 import { IOrdenCompraRepository } from "../../domain/repositories/IOrdenCompraRepository";
+import { IProveedorRepository } from "../../domain/repositories/IProveedorRepository";
 import { EstadoOrden } from "../../domain/value-objects/EstadoOrden";
 import { Comandos } from "../orchestrator/SagaOrchestrator";
 import { IProveedorGateway, ProveedorNoDisponibleError } from "../ports/IProveedorGateway";
@@ -31,7 +32,8 @@ export class AprobarOrdenCompraHandler {
   constructor(
     private readonly ordenRepo: IOrdenCompraRepository,
     private readonly proveedor: IProveedorGateway,
-    private readonly publisher: ISagaPublisher
+    private readonly publisher: ISagaPublisher,
+    private readonly proveedores?: IProveedorRepository
   ) {}
 
   public async execute(ordenId: string): Promise<ResultadoAprobacion> {
@@ -42,6 +44,10 @@ export class AprobarOrdenCompraHandler {
     if (orden.getEstado() === EstadoOrden.APROBADA) return { orden, aprobada: true };
     if (orden.getEstado() !== EstadoOrden.BORRADOR) {
       throw new OrdenNoAprobableError(`Solo un borrador puede aprobarse; la orden ${ordenId} está ${orden.getEstado()}`);
+    }
+    const proveedor = await this.proveedores?.findById(orden.getProveedorId());
+    if (proveedor && !proveedor.estaActivo()) {
+      throw new OrdenNoAprobableError(`El proveedor ${proveedor.getNombre()} está inactivo: asigne otro antes de aprobar`);
     }
 
     let confirmacion: string;

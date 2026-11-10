@@ -4,6 +4,9 @@ import com.farmacia.inventario.application.service.ParticipanteSagaVenta;
 import com.farmacia.inventario.domain.model.LineaReserva;
 import com.farmacia.inventario.domain.port.in.ConfirmarReservaUseCase;
 import com.farmacia.inventario.domain.port.in.LiberarReservaUseCase;
+import com.farmacia.inventario.domain.port.in.RegistrarRecepcionUseCase;
+import com.farmacia.inventario.domain.model.LoteRecibido;
+import java.time.LocalDate;
 import com.farmacia.inventario.infrastructure.adapter.in.amqp.InventarioRabbitMQConsumer;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,6 +33,7 @@ class InventarioRabbitMQConsumerTest {
     private ParticipanteSagaVenta participante;
     private LiberarReservaUseCase liberar;
     private ConfirmarReservaUseCase confirmar;
+    private RegistrarRecepcionUseCase recepcion;
     private InventarioRabbitMQConsumer consumer;
 
     @BeforeEach
@@ -37,7 +41,8 @@ class InventarioRabbitMQConsumerTest {
         participante = mock(ParticipanteSagaVenta.class);
         liberar = mock(LiberarReservaUseCase.class);
         confirmar = mock(ConfirmarReservaUseCase.class);
-        consumer = new InventarioRabbitMQConsumer(participante, liberar, confirmar, new ObjectMapper());
+        recepcion = mock(RegistrarRecepcionUseCase.class);
+        consumer = new InventarioRabbitMQConsumer(participante, liberar, confirmar, recepcion, new ObjectMapper());
     }
 
     private static Message mensaje(String json) {
@@ -93,5 +98,27 @@ class InventarioRabbitMQConsumerTest {
         UUID venta = UUID.randomUUID();
         consumer.handleConfirmacion(mensaje("{\"ventaId\":\"" + venta + "\"}"));
         verify(confirmar).confirmarReservasDeVenta(venta);
+    }
+
+    @Test
+    @DisplayName("orden.recibida: traduce cada línea a un LoteRecibido")
+    void traduceRecepcion() {
+        UUID producto = UUID.randomUUID();
+        consumer.handleRecepcion(mensaje("""
+                {"ordenId":"ORD-1","lotes":[{"productoId":"%s","numeroLote":"LT-9","fechaVencimiento":"2027-05-01","cantidad":40}]}
+                """.formatted(producto)));
+        verify(recepcion).registrarRecepcion("ORD-1",
+                List.of(new LoteRecibido(producto, "LT-9", LocalDate.of(2027, 5, 1), 40)));
+    }
+
+    @Test
+    @DisplayName("orden.recibida mal formada va a la dead-letter queue sin tocar el inventario")
+    void recepcionInvalidaAlDlq() {
+        assertThatThrownBy(() -> consumer.handleRecepcion(mensaje("{\"ordenId\":\"ORD-1\",\"lotes\":[]}")))
+                .isInstanceOf(AmqpRejectAndDontRequeueException.class);
+        assertThatThrownBy(() -> consumer.handleRecepcion(mensaje("""
+                {"ordenId":"ORD-1","lotes":[{"productoId":"no-uuid","numeroLote":"X","fechaVencimiento":"2027-01-01","cantidad":1}]}
+                """))).isInstanceOf(AmqpRejectAndDontRequeueException.class);
+        verifyNoInteractions(recepcion);
     }
 }

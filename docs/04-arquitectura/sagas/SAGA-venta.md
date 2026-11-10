@@ -43,6 +43,7 @@ Cada uno de los tres servicios ejecuta un paso con su propia compensación (plan
 | `stock.bajo_minimo` | evento | Inventario | Compras (solo si no trae ventaId), n8n | producto, stock, mínimo, sugerido |
 | `orden.borrador_creada` | evento | Compras | (alertas) | orden pendiente de aprobación |
 | `orden.generada` / `orden.fallida` | evento | Compras, al aprobar | (alertas) | orden, confirmación o motivo |
+| `orden.recibida` | evento | Compras, al recibir la mercadería | Inventario | ordenId, lotes (producto, número, vencimiento, cantidad) |
 
 Todo mensaje lleva `eventId` (también como `messageId` AMQP) y `timestamp`. Las colas tienen dead-letter hacia `farmacia.dlx` → `farmacia.dead-letter`.
 
@@ -127,6 +128,10 @@ Invoke-RestMethod -Method Put -Uri http://127.0.0.1:3000/admin/fallos/proveedor 
 
 Pruebas automatizadas equivalentes: `npm run test:saga` y `npm run test:tolerancia`.
 
-## 9. CU-02: reposición fuera de una venta
+## 9. Recepción de mercadería (fuera de la saga)
+
+`recibirOrdenCompra(id, lotes)` exige una orden `APROBADA`, solo productos que la orden pidió, lotes no vencidos y sin repetir. La orden pasa a `ENTREGADA` y Compras publica `orden.recibida`; Inventario crea un lote por línea y suma el stock en una transacción. Es idempotente: si el evento se reentrega, un lote con el mismo número para el mismo producto no se vuelve a sumar.
+
+## 10. CU-02: reposición fuera de una venta
 
 Un ajuste manual (`actualizarStockDelta`) que deja un producto bajo el mínimo emite `stock.bajo_minimo` **sin** `ventaId`. Compras crea un BORRADOR (idempotente por `eventId`) sin saga, porque no hay reservas que compensar. Igual que en la venta, el responsable lo aprueba con `aprobarOrdenCompra`.

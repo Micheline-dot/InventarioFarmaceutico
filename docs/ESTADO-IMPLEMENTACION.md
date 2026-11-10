@@ -57,6 +57,13 @@
 - `scripts/graphql-sync.js`: el SDL de cada servicio es la fuente de verdad; `contracts/` es una copia verificada.
 - Dockerfiles reproducibles (`composer.lock`) y `.dockerignore` en cada servicio.
 
+### Nivel 1 completado (10 de noviembre)
+- **Proveedores** (Compras): agregado `Proveedor` con NIT, contacto y días de entrega; alta, edición, baja lógica; tres proveedores de demostración. Solo un proveedor activo recibe órdenes.
+- **Recepción de mercadería**: `recibirOrdenCompra` pasa una orden APROBADA a ENTREGADA con sus lotes y publica `orden.recibida`; Inventario la consume y crea los lotes (idempotente por número de lote). El stock entra por evento, sin llamadas entre servicios.
+- **Comprobante de venta** (Ventas): `comprobanteVenta` para ventas CONFIRMADAS, con IVA 13 % incluido, total en letras y código de control (académico, sin validez fiscal). Se ve e imprime desde el detalle de la venta en el POS.
+- **Pantalla de Compras** (shell → pestaña 🛒 Compras): órdenes por estado, cambio de proveedor y aprobación de borradores, recepción con formulario de lotes, proveedores y estado del Circuit Breaker.
+- El gateway propaga los mensajes de las reglas de negocio de los subgrafos (`include_subgraph_errors`), en lugar de "Subgraph errors redacted".
+
 ### Frontends y móvil
 - POS: catálogo real, receta médica, outbox en IndexedDB, sincronización automática, seguimiento de la saga; degrada sin IndexedDB.
 - Shell: carga los tres remotos por Module Federation con límites de error explícitos.
@@ -74,16 +81,16 @@
 
 | Verificación | En esta máquina | En CI |
 | --- | --- | --- |
-| Inventario: 34 tests + ArchUnit | ✅ | ✅ |
+| Inventario: 43 tests + ArchUnit | ✅ | ✅ |
 | Inventario: 3 tests con PostgreSQL real (mapeo JPA, rollback, concurrencia) | ⏭️ se omiten (sin Docker) | ✅ |
-| Compras: 42 tests + dependency-cruiser (0 violaciones) | ✅ | ✅ |
-| POS: 4 tests del Circuit Breaker de sincronización | ✅ | — |
-| Ventas: 20 tests + Deptrac (0 violaciones) | ✅ | ✅ |
+| Compras: 51 tests + dependency-cruiser (0 violaciones) | ✅ | ✅ |
+| POS: 11 tests (búsqueda, paginación 5 × 5, Circuit Breaker de sincronización) | ✅ | — |
+| Ventas: 36 tests + Deptrac (0 violaciones) | ✅ | ✅ |
 | MCP 17 tests · models-service 17 tests | ✅ | ✅ |
 | Supergrafo compone y contratos sincronizados | ✅ | ✅ |
 | Builds de los 4 frontends · typecheck Angular y móvil | ✅ | — |
 | Shell monta los 3 remotos (jsdom contra los dev servers) | ✅ | — |
-| e2e contra el stack (23 pruebas, incluida tolerancia a fallos) | ✅ (Docker en WSL) | ✅ |
+| e2e contra el stack (28 pruebas: saga, idempotencia, federación, tolerancia, compras y recepción, comprobante, ADM, IA) | ✅ (Docker en WSL) | ✅ |
 
 El stack corre localmente con Docker Engine dentro de WSL (`docker compose -f infra/docker-compose.yml up -d --wait` y luego `npm run test:e2e`). Es el ensayo recomendado antes de la defensa.
 

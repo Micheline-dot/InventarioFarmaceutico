@@ -52,10 +52,45 @@ input ItemVentaInput {
   precioUnitario: Float!
 }
 
+# Comprobante académico de una venta CONFIRMADA (IVA 13 % incluido, total en
+# letras y código de control). No tiene validez fiscal.
+type Comprobante {
+  numero: String!
+  ventaId: ID!
+  numeroTicket: String!
+  fechaEmision: String!
+  emisor: EmisorComprobante!
+  items: [ItemComprobante!]!
+  subtotalSinIva: Float!
+  iva: Float!
+  total: Float!
+  totalLiteral: String!
+  codigoControl: String!
+  medicoMatricula: String
+  leyenda: String!
+}
+
+type EmisorComprobante {
+  razonSocial: String!
+  nit: String!
+  direccion: String!
+}
+
+type ItemComprobante {
+  productoId: String!
+  producto: Producto!
+  descripcion: String!
+  cantidad: Int!
+  precioUnitario: Float!
+  subtotal: Float!
+}
+
 type Query {
   ventas: [Venta!]!
   venta(id: ID!): Venta
   reporteVentasSemanales(dias: Int): ReporteVentas!
+  # Falla con un mensaje legible si la venta no está CONFIRMADA.
+  comprobanteVenta(ventaId: ID!): Comprobante!
 }
 
 type Mutation {

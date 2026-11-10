@@ -31,6 +31,24 @@ input ActualizarProductoInput
   requiereReceta: Boolean
 }
 
+type Comprobante
+  @join__type(graph: VENTAS)
+{
+  numero: String!
+  ventaId: ID!
+  numeroTicket: String!
+  fechaEmision: String!
+  emisor: EmisorComprobante!
+  items: [ItemComprobante!]!
+  subtotalSinIva: Float!
+  iva: Float!
+  total: Float!
+  totalLiteral: String!
+  codigoControl: String!
+  medicoMatricula: String
+  leyenda: String!
+}
+
 input CrearProductoInput
   @join__type(graph: INVENTARIO)
 {
@@ -60,6 +78,14 @@ input DetalleOrdenInput
   costoUnitario: Float!
 }
 
+type EmisorComprobante
+  @join__type(graph: VENTAS)
+{
+  razonSocial: String!
+  nit: String!
+  direccion: String!
+}
+
 type EstadoCircuito
   @join__type(graph: COMPRAS)
 {
@@ -72,6 +98,17 @@ type EstadoCircuito
   reabreEn: String
   ultimoError: String
   aperturas: Int!
+}
+
+type ItemComprobante
+  @join__type(graph: VENTAS)
+{
+  productoId: String!
+  producto: Producto!
+  descripcion: String!
+  cantidad: Int!
+  precioUnitario: Float!
+  subtotal: Float!
 }
 
 type ItemSaga
@@ -133,6 +170,25 @@ type Lote
   stockDisponible: Int!
 }
 
+type LoteRecibido
+  @join__type(graph: COMPRAS)
+{
+  productoId: String!
+  producto: Producto!
+  numeroLote: String!
+  fechaVencimiento: String!
+  cantidad: Int!
+}
+
+input LoteRecibidoInput
+  @join__type(graph: COMPRAS)
+{
+  productoId: String!
+  numeroLote: String!
+  fechaVencimiento: String!
+  cantidad: Int!
+}
+
 type Mutation
   @join__type(graph: COMPRAS)
   @join__type(graph: INVENTARIO)
@@ -140,6 +196,11 @@ type Mutation
 {
   crearOrdenCompra(proveedorId: String!, proveedorNombre: String!, detalles: [DetalleOrdenInput!]!): OrdenDeCompra! @join__field(graph: COMPRAS)
   aprobarOrdenCompra(id: ID!): ResultadoAprobacion! @join__field(graph: COMPRAS)
+  asignarProveedorOrden(ordenId: ID!, proveedorId: ID!): OrdenDeCompra! @join__field(graph: COMPRAS)
+  recibirOrdenCompra(id: ID!, lotes: [LoteRecibidoInput!]!): OrdenDeCompra! @join__field(graph: COMPRAS)
+  registrarProveedor(input: ProveedorInput!): Proveedor! @join__field(graph: COMPRAS)
+  actualizarProveedor(id: ID!, input: ProveedorInput!): Proveedor! @join__field(graph: COMPRAS)
+  cambiarEstadoProveedor(id: ID!, activo: Boolean!): Proveedor! @join__field(graph: COMPRAS)
   verificarIdempotencia(clave: String!): Boolean! @join__field(graph: COMPRAS)
   reservarStock(productoId: String!, ventaId: String!, cantidad: Int!): ReservaStock! @join__field(graph: INVENTARIO)
   liberarReserva(reservaId: ID!): Boolean! @join__field(graph: INVENTARIO)
@@ -167,6 +228,8 @@ type OrdenDeCompra
   motivoAnulacion: String
   confirmacionProveedor: String
   ultimoError: String
+  fechaRecepcion: String
+  lotesRecibidos: [LoteRecibido!]!
   detalles: [DetalleOrden!]!
 }
 
@@ -196,6 +259,30 @@ type Producto
   lotes: [Lote!]! @join__field(graph: INVENTARIO)
 }
 
+type Proveedor
+  @join__type(graph: COMPRAS)
+{
+  id: ID!
+  nombre: String!
+  nit: String!
+  contacto: String
+  telefono: String
+  email: String
+  diasEntrega: Int!
+  activo: Boolean!
+}
+
+input ProveedorInput
+  @join__type(graph: COMPRAS)
+{
+  nombre: String!
+  nit: String!
+  contacto: String
+  telefono: String
+  email: String
+  diasEntrega: Int!
+}
+
 type Query
   @join__type(graph: COMPRAS)
   @join__type(graph: INVENTARIO)
@@ -207,6 +294,8 @@ type Query
   sagaVenta(ventaId: ID!): SagaVenta @join__field(graph: COMPRAS)
   sagasVenta(limite: Int): [SagaVenta!]! @join__field(graph: COMPRAS)
   estadoProveedor: EstadoCircuito! @join__field(graph: COMPRAS)
+  proveedores(soloActivos: Boolean): [Proveedor!]! @join__field(graph: COMPRAS)
+  proveedor(id: ID!): Proveedor @join__field(graph: COMPRAS)
   productos: [Producto!]! @join__field(graph: INVENTARIO)
   producto(id: ID!): Producto @join__field(graph: INVENTARIO)
   productoPorCodigo(codigoBarras: String!): Producto @join__field(graph: INVENTARIO)
@@ -216,6 +305,7 @@ type Query
   ventas: [Venta!]! @join__field(graph: VENTAS)
   venta(id: ID!): Venta @join__field(graph: VENTAS)
   reporteVentasSemanales(dias: Int): ReporteVentas! @join__field(graph: VENTAS)
+  comprobanteVenta(ventaId: ID!): Comprobante! @join__field(graph: VENTAS)
 }
 
 type RecetaMedica

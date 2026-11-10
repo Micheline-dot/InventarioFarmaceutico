@@ -58,8 +58,8 @@ El alcance está en tres niveles. El **Nivel 1 es el piso**: sin él no hay proy
 | Modo offline | Cola local en web y móvil, con sincronización controlada |
 | Catálogo e inventario | Medicamentos, lotes, vencimientos, stock mínimo |
 | Ventas | Registro, detalle, validación de disponibilidad, estados |
-| Compras | Proveedores, órdenes, recepción de mercadería |
-| Comprobante académico | Generación del comprobante de venta |
+| Compras | Proveedores, órdenes, recepción de mercadería ✅ |
+| Comprobante académico | Generación del comprobante de venta ✅ |
 | Documentación ICONIX | Modelo de dominio, casos de uso, robustez, secuencia, clases |
 
 ### 2.2 Nivel 2 — Requisitos del docente (se completan todos)
@@ -226,7 +226,7 @@ Son tres personas, así que los bloques se agrupan en tres frentes. Cada frente 
 
 - [ ] Esqueleto de Inventario con capas hexagonales
 - [ ] Esqueleto de Ventas con capas Clean
-- [ ] Esqueleto de Compras con agregados DDD
+- [x] Esqueleto de Compras con agregados DDD
 - [ ] Prueba de arquitectura en cada servicio (ArchUnit / Deptrac / dependency-cruiser)
 - [ ] Subgrafo GraphQL en cada servicio
 - [ ] Gateway federado levantado y consultable
@@ -258,7 +258,7 @@ Son tres personas, así que los bloques se agrupan en tres frentes. Cada frente 
 - [x] Shell React con Module Federation
 - [x] Módulo Angular remoto: panel de inventario y lotes
 - [x] Pantalla de punto de venta: búsqueda por nombre/lote, cuadrícula 5 × 5 con foto por producto, detalle de cada venta
-- [ ] Pantalla de compras y proveedores
+- [x] Pantalla de compras y proveedores (órdenes por estado, aprobación, recepción de mercadería, proveedores)
 - [ ] Pantalla de reportes
 - [ ] PWA instalable con indicador de conexión
 - [ ] Pantallas equivalentes en la app móvil
