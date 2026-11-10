@@ -3,7 +3,7 @@
 ## 1. Qué se probó
 Se evaluó el despliegue y consumo de **Amazon DynamoDB Local** dentro del entorno de desarrollo local con Docker Compose sin requerir cuenta de AWS ni tarjeta de crédito:
 - Se levantó la imagen oficial `amazon/dynamodb-local:latest` exponiendo el puerto `8000`.
-- Desde el servicio `compras` (Next.js / TypeScript) se configuró el cliente `@aws-sdk/client-dynamodb` con credenciales de prueba (`accessKeyId: "dummy"`, `secretAccessKey: "dummy"`, `region: "us-east-1"`) apuntando al endpoint `http://dynamodb-local:8000`.
+- Desde el servicio `compras` (Node · Express · TypeScript) se configuró el cliente `@aws-sdk/client-dynamodb` con credenciales de prueba (`accessKeyId: "dummy"`, `secretAccessKey: "dummy"`, `region: "us-east-1"`) apuntando al endpoint `http://dynamodb-local:8000`.
 - Se verificó la creación de tablas (`OrdenesCompra`, `IdempotencyKeys`), escrituras condicionales, lecturas por clave de partición (`PK`) y la configuración de atributos TTL (`time_to_live`).
 
 ## 2. Qué pasó

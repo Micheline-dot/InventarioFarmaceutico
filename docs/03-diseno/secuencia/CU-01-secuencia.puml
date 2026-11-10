@@ -8,9 +8,9 @@ participant "Shell/MF-Ventas (React)" as UI
 participant "OfflineSyncManager" as SyncMgr
 database "IndexedDB / SQLite" as LocalDB
 participant "Gateway Apollo" as Gateway
-participant "Compras (Next.js · DDD)" as ComprasSvc
+participant "Compras (Node · Express · DDD)" as ComprasSvc
 database "DynamoDB (Idempotency)" as DynamoDB
-participant "Ventas (Laravel · Clean)" as VentasSvc
+participant "Ventas (PHP 8.3 · Clean)" as VentasSvc
 database "MongoDB" as MongoDB
 participant "Inventario (Spring Boot · Hexagonal)" as InvSvc
 database "PostgreSQL" as Postgres

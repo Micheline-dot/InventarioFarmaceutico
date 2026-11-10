@@ -9,8 +9,8 @@ control "Agente IA (LLM Core)" as AIAgent
 boundary "Servidor MCP (Protocol Facade)" as MCPServer
 boundary "Apollo Router (GraphQL Gateway)" as Gateway
 control "Subgrafo Inventario (Spring)" as InvSub
-control "Subgrafo Ventas (Laravel)" as VentasSub
-control "Subgrafo Compras (Next.js)" as ComprasSub
+control "Subgrafo Ventas (PHP 8.3)" as VentasSub
+control "Subgrafo Compras (Node · Express)" as ComprasSub
 boundary "Visualizador Generativo (Tablas/Gráficos)" as ReportUI
 
 User -> MicUI : Presionar y hablar consulta de ventas/stock

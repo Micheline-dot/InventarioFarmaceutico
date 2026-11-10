@@ -47,7 +47,7 @@ package "Bounded Context: Inventario (Spring Boot · PostgreSQL · Hexagonal)" #
     Producto "1" o-- "0..*" ReservaStock : gestiona
 }
 
-package "Bounded Context: Ventas (Laravel · MongoDB · Clean)" #FFF3E0 {
+package "Bounded Context: Ventas (PHP 8.3 · MongoDB · Clean)" #FFF3E0 {
     class Venta <<Aggregate Root>> {
         +String id (ObjectId/UUID)
         +String idempotencyKey
@@ -86,7 +86,7 @@ package "Bounded Context: Ventas (Laravel · MongoDB · Clean)" #FFF3E0 {
     Venta "0..1" o-- "1" RecetaMedica : asociada
 }
 
-package "Bounded Context: Compras (Next.js · DynamoDB · DDD)" #E3F2FD {
+package "Bounded Context: Compras (Node · Express · DynamoDB · DDD)" #E3F2FD {
     class OrdenDeCompra <<Aggregate Root>> {
         +String ordenId (PK)
         +String proveedorId

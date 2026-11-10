@@ -5,8 +5,8 @@ Al confirmarse una venta que hace caer el stock de un medicamento por debajo del
 
 ## Actores
 - **Servicio Inventario** (Spring Boot · PostgreSQL)
-- **Orquestador de Saga / Compras** (Next.js · DynamoDB)
-- **Servicio Ventas** (Laravel · MongoDB)
+- **Orquestador de Saga / Compras** (Node · Express · DynamoDB)
+- **Servicio Ventas** (PHP 8.3 · MongoDB)
 - **Broker de Eventos** (RabbitMQ)
 - **Encargado de Farmacia / Proveedor**
 

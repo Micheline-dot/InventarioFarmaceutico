@@ -9,8 +9,8 @@ participant "Agente IA (LLM Engine)" as Agent
 participant "MCP Server (Node.js)" as MCPServer
 participant "Apollo Gateway Router" as Gateway
 participant "Inventario (Spring Boot)" as InvSub
-participant "Ventas (Laravel)" as VentasSub
-participant "Compras (Next.js)" as ComprasSub
+participant "Ventas (PHP 8.3)" as VentasSub
+participant "Compras (Node · Express)" as ComprasSub
 
 User -> Browser : Pulsa botón y habla: "¿Ventas y compras de la semana?"
 Browser -> Browser : WebSpeech Recognition -> String texto

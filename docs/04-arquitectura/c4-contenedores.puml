@@ -23,10 +23,10 @@ System_Boundary(c3, "Microservicios de Negocio") {
     Container(svc_inventario, "Inventario", "Spring Boot (Java) · Hexagonal", "Gestión de productos, lotes, stock físico y reservas.")
     ContainerDb(db_postgres, "Base de Datos Inventario", "PostgreSQL", "Almacena productos, lotes y reservas con consistencia ACID.")
 
-    Container(svc_ventas, "Ventas", "Laravel (PHP) · Clean", "Gestión de ventas, tickets, comprobantes y recetas.")
+    Container(svc_ventas, "Ventas", "PHP 8.3 sin framework · graphql-php · Clean", "Gestión de ventas, tickets, comprobantes y recetas.")
     ContainerDb(db_mongo, "Base de Datos Ventas", "MongoDB", "Documentos BSON cerrados de tickets y ventas.")
 
-    Container(svc_compras, "Compras & Saga Orchestrator", "Next.js / Node.js · DDD", "Órdenes de compra, orquestador de sagas y control de idempotencia.")
+    Container(svc_compras, "Compras & Saga Orchestrator", "Node.js · Express · TypeScript · DDD", "Órdenes de compra, orquestador de sagas y control de idempotencia.")
     ContainerDb(db_dynamo, "Base de Datos Compras", "DynamoDB Local", "Almacena órdenes de compra y claves de idempotencia con TTL.")
 }
 

@@ -3,11 +3,11 @@ skinparam monochrome false
 skinparam roundcorner 8
 autonumber
 
-participant "Ventas (Laravel)" as Ventas
+participant "Ventas (PHP 8.3)" as Ventas
 queue "RabbitMQ (Exchange: farmacia.events)" as Broker
 participant "Inventario (Spring Boot)" as Inventario
 database "PostgreSQL (Inventario)" as Postgres
-participant "Compras / Orquestador (Next.js)" as Orquestador
+participant "Compras / Orquestador (Node · Express)" as Orquestador
 database "DynamoDB (Compras)" as DynamoDB
 participant "API Proveedor" as Proveedor
 
