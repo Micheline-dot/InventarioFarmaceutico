@@ -6,7 +6,7 @@ const { before, describe, test } = require("node:test");
 const assert = require("node:assert/strict");
 const {
   exigirStack, crearProductoConLote, stockDe, registrarVenta, esperarSaga, estadoVenta,
-  configurarFallosProveedor, gql
+  configurarFallosProveedor, gql, esperar
 } = require("./lib");
 
 describe("Saga de venta (e2e)", () => {
@@ -25,10 +25,14 @@ describe("Saga de venta (e2e)", () => {
     assert.equal(await stockDe(p.id), 17);
     assert.equal((await estadoVenta(venta.id)).estado, "CONFIRMADA");
 
-    // Las reservas de Inventario también se cierran como definitivas.
-    const { reservasPorVenta } = await gql(`query($v: ID!) { reservasPorVenta(ventaId: $v) { estado cantidad } }`, { v: venta.id });
-    assert.ok(reservasPorVenta.length > 0);
-    assert.ok(reservasPorVenta.every(r => r.estado === "CONFIRMADA"), JSON.stringify(reservasPorVenta));
+    // Las reservas de Inventario también se cierran como definitivas. Inventario
+    // consume saga.confirmar.venta por su cuenta, así que se espera (consistencia eventual).
+    const reservas = await esperar(
+      `reservas de ${venta.id} CONFIRMADA`,
+      async () => (await gql(`query($v: ID!) { reservasPorVenta(ventaId: $v) { estado cantidad } }`, { v: venta.id })).reservasPorVenta,
+      rs => rs.length > 0 && rs.every(r => r.estado === "CONFIRMADA")
+    );
+    assert.equal(reservas.reduce((s, r) => s + r.cantidad, 0), 3);
   });
 
   test("producto bajo el mínimo: el paso 2 genera la orden de reposición y confirma", async () => {

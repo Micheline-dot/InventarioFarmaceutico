@@ -42,6 +42,6 @@ describe("GraphQL Federation (e2e)", () => {
   });
 
   test("el gateway rechaza campos que ningún subgrafo declara (el supergrafo no promete de más)", async () => {
-    await assert.rejects(gql("{ productos { campoInexistente } }"), /Cannot query field/);
+    await assert.rejects(gql("{ productos { campoInexistente } }"), /Cannot query field|no field `campoInexistente`/);
   });
 });

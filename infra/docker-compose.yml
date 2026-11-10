@@ -9,15 +9,17 @@ services:
       POSTGRES_USER: farma
       POSTGRES_PASSWORD: farma_pass
     ports:
-      - "5432:5432"
+      # En el host se publica en 5433 para no chocar con un PostgreSQL local; dentro de la red sigue en 5432.
+      - "${POSTGRES_HOST_PORT:-5433}:5432"
     volumes:
       - ./seed/postgres-init.sql:/docker-entrypoint-initdb.d/01-init.sql
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U farma -d farmacia_inventario" ]
       interval: 5s
-      timeout: 5s
-      retries: 5
+      timeout: 10s
+      retries: 10
+      start_period: 60s
 
   # Base de Datos Documental para Ventas
   mongo:
@@ -34,8 +36,9 @@ services:
     healthcheck:
       test: [ "CMD", "mongosh", "--eval", "db.adminCommand('ping')" ]
       interval: 5s
-      timeout: 5s
-      retries: 5
+      timeout: 10s
+      retries: 10
+      start_period: 60s
 
   # Base de Datos Key-Value con TTL para Compras e Idempotencia
   dynamodb-local:
@@ -69,8 +72,9 @@ services:
     healthcheck:
       test: [ "CMD", "rabbitmq-diagnostics", "check_running" ]
       interval: 10s
-      timeout: 5s
-      retries: 5
+      timeout: 10s
+      retries: 10
+      start_period: 90s
 
   # Motor de Automatización n8n
   n8n:
@@ -115,7 +119,7 @@ services:
     healthcheck:
       test: [ "CMD-SHELL", "wget -q -O- http://localhost:8081/actuator/health || exit 1" ]
       interval: 10s
-      timeout: 5s
+      timeout: 10s
       retries: 12
       start_period: 60s
 
@@ -142,9 +146,9 @@ services:
       rabbitmq:
         condition: service_healthy
     healthcheck:
-      test: [ "CMD-SHELL", "wget -q -O- http://localhost:8082/health || exit 1" ]
+      test: [ "CMD-SHELL", "wget -q -O- http://127.0.0.1:8082/health || exit 1" ]
       interval: 10s
-      timeout: 5s
+      timeout: 10s
       retries: 10
       start_period: 15s
 
@@ -197,7 +201,7 @@ services:
     healthcheck:
       test: [ "CMD-SHELL", "wget -q -O- http://localhost:3000/health || exit 1" ]
       interval: 10s
-      timeout: 5s
+      timeout: 10s
       retries: 10
       start_period: 20s
 
