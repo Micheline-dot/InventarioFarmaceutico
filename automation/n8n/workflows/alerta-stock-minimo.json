@@ -1,17 +1,24 @@
 {
-  "name": "Alerta y Reposición Automática de Stock Bajo el Mínimo",
+  "name": "Alerta de Stock Bajo el Mínimo",
   "nodes": [
     {
       "parameters": {
-        "httpMethod": "POST",
-        "path": "stock-bajo-minimo",
-        "options": {}
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
       },
-      "id": "1",
-      "name": "Webhook RabbitMQ StockBajoMinimo",
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 1,
-      "position": [250, 300]
+      "name": "Cada hora",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        200,
+        300
+      ]
     },
     {
       "parameters": {
@@ -19,50 +26,90 @@
         "method": "POST",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"query\": \"mutation { crearOrdenCompra(proveedorId: \\\"PROV-DROGUERIA-CENTRAL\\\", proveedorNombre: \\\"Droguería Central\\\", detalles: [{ productoId: \\\"\" + $json.body.productoId + \"\\\", cantidad: \" + ($json.body.cantidadSugeridaReposicion || 50) + \", costoUnitario: 3.5 }]) { id estado montoTotal } }\"\n}"
+        "jsonBody": "{\"query\": \"query { productosBajoStockMinimo { nombreComercial stockTotal stockMinimo } ordenesRecientes(dias: 1) { id estado motivoCancelacion detalles { producto { nombreComercial } } } }\"}"
       },
-      "id": "2",
-      "name": "Disparar Orden Compra en Gateway",
+      "name": "Consultar supergrafo",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.1,
-      "position": [500, 300]
+      "position": [
+        420,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{ $json.data.productosBajoStockMinimo.length }}",
+              "operation": "larger",
+              "value2": 0
+            }
+          ]
+        }
+      },
+      "name": "¿Hay productos bajo el mínimo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        640,
+        300
+      ]
     },
     {
       "parameters": {
         "toEmail": "compras@farmacia.com",
-        "subject": "=Orden de Reposición Automática Generada: {{ $json.data.crearOrdenCompra.id }}",
-        "text": "=Se generó automáticamente una orden de compra por stock crítico.\nEstado: {{ $json.data.crearOrdenCompra.estado }}\nMonto: ${{ $json.data.crearOrdenCompra.montoTotal }}",
-        "options": {}
+        "fromEmail": "alertas@farmacia.com",
+        "subject": "=Stock crítico: {{ $json.data.productosBajoStockMinimo.length }} producto(s) bajo el mínimo",
+        "text": "=Productos bajo el stock mínimo:\n{{ $json.data.productosBajoStockMinimo.map(p => `- ${p.nombreComercial}: ${p.stockTotal} (mínimo ${p.stockMinimo})`).join('\n') }}\n\nÓrdenes de reposición de las últimas 24 h (las genera el orquestador de Compras):\n{{ $json.data.ordenesRecientes.map(o => `- ${o.id} ${o.estado}${o.motivoCancelacion ? ' — ' + o.motivoCancelacion : ''}`).join('\n') || 'ninguna' }}\n\nUna orden CANCELADA indica que el proveedor no respondió: revisar la reposición manualmente."
       },
-      "id": "3",
-      "name": "Notificar a Encargado de Compras",
+      "name": "Avisar a Compras",
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2,
-      "position": [750, 300]
+      "position": [
+        860,
+        280
+      ]
     }
   ],
   "connections": {
-    "Webhook RabbitMQ StockBajoMinimo": {
+    "Cada hora": {
       "main": [
         [
           {
-            "node": "Disparar Orden Compra en Gateway",
+            "node": "Consultar supergrafo",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Disparar Orden Compra en Gateway": {
+    "Consultar supergrafo": {
       "main": [
         [
           {
-            "node": "Notificar a Encargado de Compras",
+            "node": "¿Hay productos bajo el mínimo?",
             "type": "main",
             "index": 0
           }
         ]
       ]
+    },
+    "¿Hay productos bajo el mínimo?": {
+      "main": [
+        [
+          {
+            "node": "Avisar a Compras",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
     }
+  },
+  "settings": {},
+  "meta": {
+    "descripcion": "Solo alerta. La orden de reposición la genera el orquestador de Compras al consumir stock.bajo_minimo; si n8n también la creara, cada caída bajo el mínimo produciría dos órdenes al proveedor."
   }
 }

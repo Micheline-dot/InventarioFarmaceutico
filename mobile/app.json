@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "Farmacia Mostrador",
+    "slug": "farma-mobile",
+    "version": "2.0.0",
+    "orientation": "portrait",
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "La cámara se usa para leer el código de barras de los medicamentos."
+        }
+      ]
+    ],
+    "android": {
+      "package": "com.farmacia.mostrador",
+      "usesCleartextTraffic": true
+    }
+  }
+}

@@ -1,73 +1,112 @@
-// Servicio de persistencia SQLite y cola de sincronización offline con reintento exponencial
-export interface IVentaOffline {
+import * as SQLite from "expo-sqlite";
+import { registrarVenta, ErrorDeRed, ItemVenta } from "./api";
+
+/**
+ * Cola offline de ventas sobre SQLite (CU-01).
+ *
+ * Toda venta se guarda primero en la tabla y luego se intenta enviar. La clave
+ * primaria es la Idempotency-Key: aunque el teléfono reintente diez veces, el
+ * servidor registra la venta una sola vez (ADR-003).
+ *
+ * La versión anterior guardaba la cola en un array en memoria —se perdía al
+ * cerrar la app— y "sincronizaba" llamando al endpoint de idempotencia de
+ * Compras, de modo que la venta nunca llegaba a Ventas.
+ */
+export interface VentaPendiente {
   idempotencyKey: string;
-  payloadJson: string;
+  items: ItemVenta[];
+  total: number;
+  medicoMatricula: string | null;
   intentos: number;
+  ultimoError: string | null;
+  proximoIntento: number;
   creadoEn: string;
 }
 
+export interface ResultadoSync {
+  sincronizadas: Array<{ idempotencyKey: string; ventaId: string; ticket: string }>;
+  rechazadas: Array<{ idempotencyKey: string; motivo: string }>;
+  pendientes: number;
+}
+
+const ESPERA_MAXIMA_MS = 5 * 60_000;
+
 export class OfflineQueueService {
-  private colaEnMemoria: IVentaOffline[] = [];
+  private db: SQLite.SQLiteDatabase | null = null;
 
-  constructor() {
-    this.inicializarTabla();
+  private async conexion(): Promise<SQLite.SQLiteDatabase> {
+    if (!this.db) {
+      this.db = await SQLite.openDatabaseAsync("farma_offline.db");
+      await this.db.execAsync(`
+        CREATE TABLE IF NOT EXISTS ventas_offline (
+          idempotency_key TEXT PRIMARY KEY NOT NULL,
+          payload_json    TEXT NOT NULL,
+          intentos        INTEGER NOT NULL DEFAULT 0,
+          ultimo_error    TEXT,
+          proximo_intento INTEGER NOT NULL DEFAULT 0,
+          creado_en       TEXT NOT NULL
+        );`);
+    }
+    return this.db;
   }
 
-  private async inicializarTabla(): Promise<void> {
-    console.log("[Mobile SQLite] Tabla 'ventas_offline' inicializada con clave primaria 'idempotency_key'.");
+  async encolar(venta: Pick<VentaPendiente, "idempotencyKey" | "items" | "total" | "medicoMatricula">): Promise<void> {
+    const db = await this.conexion();
+    await db.runAsync(
+      "INSERT OR IGNORE INTO ventas_offline (idempotency_key, payload_json, creado_en) VALUES (?, ?, ?)",
+      venta.idempotencyKey,
+      JSON.stringify({ items: venta.items, total: venta.total, medicoMatricula: venta.medicoMatricula }),
+      new Date().toISOString()
+    );
   }
 
-  public async encolarVenta(idempotencyKey: string, payload: Record<string, unknown>): Promise<void> {
-    const item: IVentaOffline = {
-      idempotencyKey,
-      payloadJson: JSON.stringify(payload),
-      intentos: 0,
-      creadoEn: new Date().toISOString()
-    };
-    this.colaEnMemoria.push(item);
-    console.log(`[Mobile SQLite] Venta encolada localmente: ${idempotencyKey}`);
+  async pendientes(): Promise<VentaPendiente[]> {
+    const db = await this.conexion();
+    const filas = await db.getAllAsync<{
+      idempotency_key: string; payload_json: string; intentos: number;
+      ultimo_error: string | null; proximo_intento: number; creado_en: string;
+    }>("SELECT * FROM ventas_offline ORDER BY creado_en");
+    return filas.map((f) => ({
+      idempotencyKey: f.idempotency_key,
+      ...JSON.parse(f.payload_json),
+      intentos: f.intentos,
+      ultimoError: f.ultimo_error,
+      proximoIntento: f.proximo_intento,
+      creadoEn: f.creado_en
+    }));
   }
 
-  public async sincronizarConServidor(gatewayUrl: string): Promise<{ sincronizadas: number; fallidas: number }> {
-    let sincronizadas = 0;
-    let fallidas = 0;
+  /**
+   * Envía las ventas cuyo turno de reintento llegó. Ante un fallo de red se
+   * aplica backoff exponencial (1 s, 2 s, 4 s… hasta 5 min) y se detiene la
+   * pasada; ante un rechazo de negocio la venta sale de la cola y se informa.
+   */
+  async sincronizar(): Promise<ResultadoSync> {
+    const db = await this.conexion();
+    const resultado: ResultadoSync = { sincronizadas: [], rechazadas: [], pendientes: 0 };
+    const ahora = Date.now();
 
-    const pendientes = [...this.colaEnMemoria];
-    for (const item of pendientes) {
+    for (const v of await this.pendientes()) {
+      if (v.proximoIntento > ahora) continue;
       try {
-        // Reintento con espera creciente (backoff exponencial: 2^intentos * 500ms)
-        const delay = Math.pow(2, item.intentos) * 500;
-        await new Promise((r) => setTimeout(r, Math.min(delay, 5000)));
-
-        const response = await fetch(`${gatewayUrl}/api/idempotency/check`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            key: item.idempotencyKey,
-            payload: JSON.parse(item.payloadJson)
-          })
-        });
-
-        if (response.ok) {
-          // Remover de la cola local
-          this.colaEnMemoria = this.colaEnMemoria.filter((v) => v.idempotencyKey !== item.idempotencyKey);
-          sincronizadas++;
-          console.log(`[Mobile Sync] Venta sincronizada exitosamente: ${item.idempotencyKey}`);
-        } else {
-          item.intentos++;
-          fallidas++;
+        const r = await registrarVenta(v.idempotencyKey, v.items, v.total, v.medicoMatricula);
+        await db.runAsync("DELETE FROM ventas_offline WHERE idempotency_key = ?", v.idempotencyKey);
+        resultado.sincronizadas.push({ idempotencyKey: v.idempotencyKey, ventaId: r.id, ticket: r.numeroTicket });
+      } catch (e) {
+        const mensaje = e instanceof Error ? e.message : String(e);
+        if (e instanceof ErrorDeRed) {
+          const espera = Math.min(2 ** v.intentos * 1000, ESPERA_MAXIMA_MS);
+          await db.runAsync(
+            "UPDATE ventas_offline SET intentos = intentos + 1, ultimo_error = ?, proximo_intento = ? WHERE idempotency_key = ?",
+            mensaje, ahora + espera, v.idempotencyKey
+          );
+          break;
         }
-      } catch (err) {
-        item.intentos++;
-        fallidas++;
-        console.warn(`[Mobile Sync] Fallo de conexión al sincronizar ${item.idempotencyKey}:`, err);
+        await db.runAsync("DELETE FROM ventas_offline WHERE idempotency_key = ?", v.idempotencyKey);
+        resultado.rechazadas.push({ idempotencyKey: v.idempotencyKey, motivo: mensaje });
       }
     }
-
-    return { sincronizadas, fallidas };
-  }
-
-  public getPendientes(): IVentaOffline[] {
-    return [...this.colaEnMemoria];
+    resultado.pendientes = (await this.pendientes()).length;
+    return resultado;
   }
 }
