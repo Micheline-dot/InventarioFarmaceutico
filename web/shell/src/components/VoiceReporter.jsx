@@ -1,169 +1,156 @@
 import React, { useState } from "react";
 
+const MCP_URL = window.FARMA_MCP_URL || "http://localhost:3333";
+
+const EJEMPLOS = [
+  "Dame el reporte de ventas de la semana",
+  "¿Cuánto stock queda de amoxicilina?",
+  "¿Qué lotes vencen en los próximos 30 días?",
+  "¿Qué productos están bajo el mínimo?",
+  "Pronóstico de demanda de paracetamol"
+];
+
+const tarjeta = { background: "#f5f5f5", padding: 12, borderRadius: 8 };
+const celda = { padding: "6px 10px", borderBottom: "1px solid #eee", textAlign: "left" };
+
+function Tabla({ filas, columnas }) {
+  if (!filas?.length) return <p style={{ color: "#777" }}>Sin resultados.</p>;
+  return (
+    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
+      <thead><tr>{columnas.map(([, t]) => <th key={t} style={{ ...celda, background: "#fafafa" }}>{t}</th>)}</tr></thead>
+      <tbody>{filas.map((f, i) => <tr key={i}>{columnas.map(([k, t]) => <td key={t} style={celda}>{typeof k === "function" ? k(f) : f[k]}</td>)}</tr>)}</tbody>
+    </table>
+  );
+}
+
+/** Presenta el resultado según la herramienta MCP que el agente usó. */
+function Resultado({ herramienta, datos }) {
+  if (!datos) return null;
+  switch (herramienta) {
+    case "reporte_ventas_semanales":
+      return (
+        <>
+          <h3>Reporte: {datos.periodo}</h3>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 12, marginBottom: 12 }}>
+            <div style={tarjeta}><small>Total facturado</small><div style={{ fontSize: 22, fontWeight: "bold", color: "#2e7d32" }}>${datos.totalVentas.toFixed(2)}</div></div>
+            <div style={tarjeta}><small>Transacciones</small><div style={{ fontSize: 22, fontWeight: "bold" }}>{datos.transacciones}</div></div>
+            <div style={tarjeta}><small>Ticket promedio</small><div style={{ fontSize: 22, fontWeight: "bold" }}>${datos.ticketPromedio.toFixed(2)}</div></div>
+          </div>
+          <h4>Más vendidos</h4>
+          <Tabla filas={datos.productosTop} columnas={[["nombre", "Producto"], ["unidades", "Unidades"], [(f) => `$${f.monto.toFixed(2)}`, "Monto"]]} />
+          {datos.alertasStock.length > 0 && (
+            <><h4 style={{ color: "#c62828" }}>Alertas de stock</h4>
+              <Tabla filas={datos.alertasStock} columnas={[["producto", "Producto"], ["stockActual", "Stock"], ["stockMinimo", "Mínimo"]]} /></>
+          )}
+        </>
+      );
+    case "consultar_stock_medicamento":
+      if (!datos.encontrado) return <p>No se encontró «{datos.consulta}». ¿Quiso decir: {datos.sugerencias.join(", ")}?</p>;
+      return datos.resultados.map((p) => (
+        <div key={p.productoId} style={{ marginBottom: 16 }}>
+          <h3>{p.producto} <small style={{ color: "#777" }}>{p.codigoBarras}</small></h3>
+          <p>Stock total <strong>{p.stockTotal}</strong> · vendible <strong>{p.stockVendible}</strong> · mínimo {p.stockMinimo} · <strong>{p.estado}</strong></p>
+          <Tabla filas={[...p.lotesVigentes.map((l) => ({ ...l, estado: "vigente" })), ...p.lotesVencidos.map((l) => ({ ...l, vence: l.vencio, estado: "VENCIDO" }))]}
+            columnas={[["numero", "Lote"], ["vence", "Vencimiento"], ["stock", "Stock"], ["estado", "Estado"]]} />
+        </div>
+      ));
+    case "productos_bajo_stock_minimo":
+      return <><h3>{datos.total} producto(s) bajo el mínimo</h3>
+        <Tabla filas={datos.productos} columnas={[["producto", "Producto"], ["stockTotal", "Stock"], ["stockVendible", "Vendible"], ["stockMinimo", "Mínimo"]]} /></>;
+    case "lotes_por_vencer":
+      return <><h3>{datos.total} lote(s) vencen en {datos.dias} días</h3>
+        <Tabla filas={datos.lotes} columnas={[["producto", "Producto"], ["lote", "Lote"], ["vence", "Vencimiento"], ["stock", "Stock"]]} /></>;
+    case "listar_ordenes_compra_recientes":
+      return <><h3>{datos.totalOrdenes} orden(es) en {datos.dias} días</h3>
+        <Tabla filas={datos.ordenes} columnas={[["ordenId", "Orden"], ["estado", "Estado"], [(o) => `$${o.montoTotal.toFixed(2)}`, "Monto"], [(o) => o.productos.join(", "), "Productos"]]} /></>;
+    case "pronosticar_demanda":
+      return (
+        <>
+          <h3>Pronóstico: {datos.producto}</h3>
+          <p>Modelo <code>{datos.modelo}</code> · error medio {datos.error_medio_absoluto} u./día · stock actual {datos.stockActual}</p>
+          <p>Demanda estimada ({datos.dias_proyeccion} días): <strong>{datos.demanda_total_estimada}</strong> u. · stock de seguridad {datos.stock_seguridad_recomendado} · punto de reorden <strong>{datos.punto_de_reorden_sugerido}</strong></p>
+          <p style={{ fontWeight: "bold" }}>{datos.recomendacion}</p>
+        </>
+      );
+    default:
+      return <pre style={{ background: "#fafafa", padding: 10, overflow: "auto" }}>{JSON.stringify(datos, null, 2)}</pre>;
+  }
+}
+
 export function VoiceReporter() {
-  const [listening, setListening] = useState(false);
-  const [transcript, setTranscript] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [report, setReport] = useState(null);
+  const [escuchando, setEscuchando] = useState(false);
+  const [texto, setTexto] = useState("");
+  const [cargando, setCargando] = useState(false);
+  const [resultado, setResultado] = useState(null);
+  const [error, setError] = useState(null);
 
-  const startListening = () => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      alert("Su navegador no soporta Web Speech API. Se usará consulta predeterminada de prueba.");
-      ejecutarConsulta("Dame el reporte de ventas de la semana");
-      return;
-    }
-
-    const recognition = new SpeechRecognition();
-    recognition.lang = "es-ES";
-    recognition.interimResults = false;
-
-    recognition.onstart = () => setListening(true);
-    recognition.onresult = (event) => {
-      const text = event.results[0][0].transcript;
-      setTranscript(text);
-      setListening(false);
-      ejecutarConsulta(text);
-    };
-    recognition.onerror = () => setListening(false);
-    recognition.onend = () => setListening(false);
-
-    recognition.start();
-  };
-
-  const ejecutarConsulta = async (prompt) => {
-    setLoading(true);
-    setTranscript(prompt);
+  const consultar = async (consulta) => {
+    setTexto(consulta);
+    setCargando(true);
+    setError(null);
+    setResultado(null);
     try {
-      // Simulación de llamada federada a través del Servidor MCP / Apollo Router
-      const res = await fetch("http://localhost:3333/mcp/tool/reporte_ventas_semanales", {
+      const res = await fetch(`${MCP_URL}/agente/consulta`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ periodo: "semana" })
-      }).catch(() => null);
-
-      if (res && res.ok) {
-        const data = await res.json();
-        setReport(data);
-      } else {
-        // Datos de fallback demostrativos del Supergraph
-        setReport({
-          periodo: "Últimos 7 días",
-          totalVentas: 4328.50,
-          transacciones: 142,
-          ticketPromedio: 30.48,
-          productosTop: [
-            { nombre: "Amoxicilina 500mg", unidades: 64, monto: 288.00 },
-            { nombre: "Paracetamol 500mg", unidades: 85, monto: 212.50 },
-            { nombre: "Ibuprofeno 600mg", unidades: 48, monto: 182.40 }
-          ],
-          alertasStock: [
-            { producto: "Omeprazol 20mg", stockActual: 8, stockMinimo: 12, estado: "CRÍTICO (Bajo el mínimo)" }
-          ]
-        });
-      }
+        body: JSON.stringify({ texto: consulta })
+      });
+      const cuerpo = await res.json();
+      if (!res.ok) throw new Error(cuerpo.error || `HTTP ${res.status}`);
+      setResultado(cuerpo);
+    } catch (e) {
+      // Sin datos inventados: si el agente no responde, se muestra el error real.
+      setError(e.message === "Failed to fetch" ? `El servidor MCP no responde en ${MCP_URL}` : e.message);
     } finally {
-      setLoading(false);
+      setCargando(false);
     }
   };
 
-  return (
-    <div style={{ padding: "20px", background: "white", borderRadius: "10px", boxShadow: "0 2px 8px rgba(0,0,0,0.1)" }}>
-      <h2>🎙️ Reportes Generativos por Voz (Agente IA + MCP)</h2>
-      <p>Presione el botón y hable en lenguaje natural para solicitar información gerencial de ventas e inventario:</p>
+  const escuchar = () => {
+    const Reconocimiento = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Reconocimiento) {
+      setError("Este navegador no soporta reconocimiento de voz (Web Speech API). Escriba la consulta.");
+      return;
+    }
+    const r = new Reconocimiento();
+    r.lang = "es-ES";
+    r.interimResults = false;
+    r.onstart = () => setEscuchando(true);
+    r.onresult = (e) => consultar(e.results[0][0].transcript);
+    r.onerror = (e) => { setEscuchando(false); setError(`Reconocimiento de voz: ${e.error}`); };
+    r.onend = () => setEscuchando(false);
+    r.start();
+  };
 
-      <div style={{ display: "flex", gap: "10px", alignItems: "center", marginBottom: "20px" }}>
-        <button
-          onClick={startListening}
-          style={{
-            padding: "12px 24px",
-            fontSize: "16px",
-            fontWeight: "bold",
-            color: "white",
-            backgroundColor: listening ? "#e53935" : "#1976d2",
-            border: "none",
-            borderRadius: "6px",
-            cursor: "pointer"
-          }}
-        >
-          {listening ? "🔴 Escuchando audio..." : "🎤 Hablar reporte"}
+  const ultimaHerramienta = resultado?.herramientas?.at(-1)?.nombre;
+
+  return (
+    <div>
+      <h2 style={{ marginTop: 0 }}>🎙️ Consultas en lenguaje natural (Agente IA + MCP)</h2>
+      <form onSubmit={(e) => { e.preventDefault(); if (texto.trim()) consultar(texto); }} style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+        <button type="button" onClick={escuchar}
+          style={{ padding: "10px 16px", color: "white", border: "none", borderRadius: 6, cursor: "pointer", background: escuchando ? "#e53935" : "#1976d2" }}>
+          {escuchando ? "Escuchando…" : "🎤 Hablar"}
         </button>
-        <button
-          onClick={() => ejecutarConsulta("Dame el reporte de ventas de la semana")}
-          style={{
-            padding: "12px 18px",
-            backgroundColor: "#e0e0e0",
-            border: "none",
-            borderRadius: "6px",
-            cursor: "pointer"
-          }}
-        >
-          Ejecutar prompt de prueba
-        </button>
+        <input value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="…o escriba su consulta" style={{ flex: 1, padding: 8 }} />
+        <button type="submit" style={{ padding: "10px 16px" }}>Consultar</button>
+      </form>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 16 }}>
+        {EJEMPLOS.map((e) => <button key={e} onClick={() => consultar(e)} style={{ fontSize: 12, padding: "4px 8px", borderRadius: 12, border: "1px solid #ccc", background: "white", cursor: "pointer" }}>{e}</button>)}
       </div>
 
-      {transcript && (
-        <p style={{ fontStyle: "italic", color: "#555" }}>
-          <strong>Prompt transcripto:</strong> "{transcript}"
-        </p>
-      )}
+      {cargando && <p>Consultando herramientas MCP y el supergrafo…</p>}
+      {error && <p style={{ padding: 10, background: "#ffebee", borderRadius: 6 }}>{error}</p>}
 
-      {loading && <p>🤖 Agente IA consultando herramientas MCP y supergraph GraphQL...</p>}
-
-      {report && (
-        <div style={{ marginTop: "20px", borderTop: "2px solid #eee", paddingTop: "15px" }}>
-          <h3>📄 Documento Generado: Reporte Semanal Consolidado</h3>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "15px", marginBottom: "15px" }}>
-            <div style={{ background: "#e8f5e9", padding: "12px", borderRadius: "8px" }}>
-              <h4>Total Facturado</h4>
-              <p style={{ fontSize: "22px", fontWeight: "bold", color: "#2e7d32", margin: 0 }}>
-                ${report.totalVentas.toFixed(2)}
-              </p>
-            </div>
-            <div style={{ background: "#e3f2fd", padding: "12px", borderRadius: "8px" }}>
-              <h4>Transacciones</h4>
-              <p style={{ fontSize: "22px", fontWeight: "bold", color: "#1565c0", margin: 0 }}>
-                {report.transacciones}
-              </p>
-            </div>
-            <div style={{ background: "#fff3e0", padding: "12px", borderRadius: "8px" }}>
-              <h4>Ticket Promedio</h4>
-              <p style={{ fontSize: "22px", fontWeight: "bold", color: "#e65100", margin: 0 }}>
-                ${report.ticketPromedio.toFixed(2)}
-              </p>
-            </div>
-          </div>
-
-          <h4>Productos con Mayor Salida</h4>
-          <table style={{ width: "100%", borderCollapse: "collapse", marginBottom: "20px" }}>
-            <thead>
-              <tr style={{ background: "#f5f5f5", textAlign: "left" }}>
-                <th style={{ padding: "8px", border: "1px solid #ddd" }}>Producto</th>
-                <th style={{ padding: "8px", border: "1px solid #ddd" }}>Unidades</th>
-                <th style={{ padding: "8px", border: "1px solid #ddd" }}>Recaudación</th>
-              </tr>
-            </thead>
-            <tbody>
-              {report.productosTop.map((p, idx) => (
-                <tr key={idx}>
-                  <td style={{ padding: "8px", border: "1px solid #ddd" }}>{p.nombre}</td>
-                  <td style={{ padding: "8px", border: "1px solid #ddd" }}>{p.unidades}</td>
-                  <td style={{ padding: "8px", border: "1px solid #ddd" }}>${p.monto.toFixed(2)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          {report.alertasStock && (
-            <div style={{ background: "#ffebee", border: "1px solid #ef5350", padding: "12px", borderRadius: "6px" }}>
-              <h4 style={{ color: "#c62828", margin: "0 0 8px 0" }}>⚠️ Alerta de Inventario Crítico (Disparador de Saga)</h4>
-              {report.alertasStock.map((a, i) => (
-                <p key={i} style={{ margin: "4px 0", color: "#b71c1c" }}>
-                  <strong>{a.producto}:</strong> Stock actual {a.stockActual} (Mínimo: {a.stockMinimo}) - {a.estado}
-                </p>
-              ))}
-            </div>
-          )}
+      {resultado && (
+        <div style={{ borderTop: "2px solid #eee", paddingTop: 12 }}>
+          <p style={{ fontSize: 12, color: "#777" }}>
+            Intérprete: <strong>{resultado.origen === "claude" ? `Claude (${resultado.modelo})` : "reglas locales"}</strong>
+            {resultado.herramientas?.length > 0 && <> · herramientas: {resultado.herramientas.map((h) => h.nombre).join(", ")}</>}
+          </p>
+          {resultado.aviso && <p style={{ fontSize: 12, color: "#ef6c00" }}>{resultado.aviso}</p>}
+          {resultado.respuesta && <p style={{ whiteSpace: "pre-wrap", fontSize: 15 }}>{resultado.respuesta}</p>}
+          <Resultado herramienta={ultimaHerramienta} datos={resultado.datos} />
         </div>
       )}
     </div>

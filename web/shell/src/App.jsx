@@ -1,226 +1,117 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { VoiceReporter } from "./components/VoiceReporter";
 
-const RemoteAdminProductos = React.lazy(() =>
-  import("mf_productos/AdminProductosApp").catch(() =>
-    import("../../mf-admin-productos/src/AdminProductosApp")
-  )
-);
+const GATEWAY_URL = window.FARMA_GATEWAY_URL || "http://localhost:4000/graphql";
 
-export default function App() {
-  const [activeTab, setActiveTab] = useState("ventas");
-  const [isOnline, setIsOnline] = useState(navigator.onLine);
+// Remotos React cargados por Module Federation.
+const PosApp = React.lazy(() => import("mf_ventas/PosApp"));
+const AdminProductosApp = React.lazy(() => import("mf_productos/AdminProductosApp"));
+
+/**
+ * Si un remoto no está levantado, se dice claramente cuál y cómo arrancarlo.
+ * La versión anterior caía en silencio a componentes y tablas de ejemplo, de
+ * modo que la demo "funcionaba" aunque ningún microfrontend estuviera corriendo.
+ */
+class LimiteRemoto extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div style={{ padding: 16, background: "#fff3e0", border: "1px solid #ffb74d", borderRadius: 8 }}>
+          <strong>No se pudo cargar el microfrontend «{this.props.nombre}».</strong>
+          <p style={{ margin: "8px 0" }}>Verifique que esté corriendo: <code>{this.props.comando}</code></p>
+          <small style={{ color: "#777" }}>{String(this.state.error.message || this.state.error)}</small>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+/**
+ * El remoto Angular expone un Custom Element. Importar el módulo federado lo
+ * registra; recién entonces se pinta la etiqueta. Antes el shell escribía
+ * <mf-inventario-element> sin importar nunca el remoto: el elemento jamás se
+ * registraba y lo visible era una tabla fija.
+ */
+function InventarioAngular() {
+  const [estado, setEstado] = useState("cargando");
+  const [error, setError] = useState(null);
 
   useEffect(() => {
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
+    import("mf_inventario/web-component")
+      .then(() => setEstado("listo"))
+      .catch((e) => { setError(e); setEstado("error"); });
+  }, []);
 
-    window.addEventListener("online", handleOnline);
-    window.addEventListener("offline", handleOffline);
-    return () => {
-      window.removeEventListener("online", handleOnline);
-      window.removeEventListener("offline", handleOffline);
-    };
+  if (estado === "error") throw error;
+  if (estado === "cargando") return <p>Cargando módulo Angular…</p>;
+  return <mf-inventario-element gateway-url={GATEWAY_URL}></mf-inventario-element>;
+}
+
+const PESTANAS = [
+  { id: "ventas", titulo: "🛒 Punto de Venta", tecnologia: "React · IndexedDB" },
+  { id: "inventario", titulo: "📦 Lotes y Stock", tecnologia: "Angular · Web Component" },
+  { id: "productos", titulo: "📋 Adm. Productos", tecnologia: "React" },
+  { id: "voz", titulo: "🎙️ Reportes por Voz", tecnologia: "Agente IA · MCP" }
+];
+
+export default function App() {
+  const [activa, setActiva] = useState("ventas");
+  const [online, setOnline] = useState(navigator.onLine);
+
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
   }, []);
 
   return (
     <div>
-      {/* Barra superior del Shell */}
-      <header style={{
-        background: "#0d47a1",
-        color: "white",
-        padding: "12px 24px",
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center"
-      }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-          <span style={{ fontSize: "24px" }}>💊</span>
-          <h1 style={{ margin: 0, fontSize: "20px" }}>Sistema Integral de Farmacia</h1>
-        </div>
-
-        {/* Indicador de Conexión Offline / Online */}
-        <div style={{
-          padding: "6px 14px",
-          borderRadius: "20px",
-          fontWeight: "bold",
-          fontSize: "14px",
-          backgroundColor: isOnline ? "#4caf50" : "#d32f2f",
-          color: "white"
-        }}>
-          {isOnline ? "🟢 Conectado (Online)" : "🔴 Modo Desconectado (Offline Local)"}
-        </div>
+      <header style={{ background: "#0d47a1", color: "white", padding: "12px 24px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <h1 style={{ margin: 0, fontSize: 20 }}>💊 Sistema Integral de Farmacia</h1>
+        <span style={{ padding: "6px 14px", borderRadius: 20, fontWeight: "bold", fontSize: 14, background: online ? "#4caf50" : "#d32f2f" }}>
+          {online ? "Conectado" : "Sin conexión · las ventas se guardan localmente"}
+        </span>
       </header>
 
-      {/* Navegación de Microfrontends */}
-      <nav style={{
-        background: "#1565c0",
-        padding: "0 24px",
-        display: "flex",
-        gap: "10px"
-      }}>
-        <button
-          onClick={() => setActiveTab("ventas")}
-          style={{
-            padding: "14px 20px",
-            background: activeTab === "ventas" ? "white" : "transparent",
-            color: activeTab === "ventas" ? "#0d47a1" : "white",
-            border: "none",
-            fontWeight: "bold",
-            cursor: "pointer",
-            borderTopLeftRadius: "6px",
-            borderTopRightRadius: "6px"
-          }}
-        >
-          🛒 Punto de Venta (MF React)
-        </button>
-
-        <button
-          onClick={() => setActiveTab("inventario")}
-          style={{
-            padding: "14px 20px",
-            background: activeTab === "inventario" ? "white" : "transparent",
-            color: activeTab === "inventario" ? "#0d47a1" : "white",
-            border: "none",
-            fontWeight: "bold",
-            cursor: "pointer",
-            borderTopLeftRadius: "6px",
-            borderTopRightRadius: "6px"
-          }}
-        >
-          📦 Lotes y Stock (MF Angular WebComponent)
-        </button>
-
-        <button
-          onClick={() => setActiveTab("productos")}
-          style={{
-            padding: "14px 20px",
-            background: activeTab === "productos" ? "white" : "transparent",
-            color: activeTab === "productos" ? "#0d47a1" : "white",
-            border: "none",
-            fontWeight: "bold",
-            cursor: "pointer",
-            borderTopLeftRadius: "6px",
-            borderTopRightRadius: "6px"
-          }}
-        >
-          📋 Adm. Productos (MF React)
-        </button>
-
-        <button
-          onClick={() => setActiveTab("voz")}
-          style={{
-            padding: "14px 20px",
-            background: activeTab === "voz" ? "white" : "transparent",
-            color: activeTab === "voz" ? "#0d47a1" : "white",
-            border: "none",
-            fontWeight: "bold",
-            cursor: "pointer",
-            borderTopLeftRadius: "6px",
-            borderTopRightRadius: "6px"
-          }}
-        >
-          🎙️ Reportes por Voz (IA & MCP)
-        </button>
+      <nav style={{ background: "#1565c0", padding: "0 24px", display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {PESTANAS.map((p) => (
+          <button key={p.id} onClick={() => setActiva(p.id)} title={p.tecnologia}
+            style={{ padding: "12px 18px", border: "none", fontWeight: "bold", cursor: "pointer", borderRadius: "6px 6px 0 0",
+              background: activa === p.id ? "white" : "transparent", color: activa === p.id ? "#0d47a1" : "white" }}>
+            {p.titulo} <small style={{ fontWeight: "normal", opacity: 0.75 }}>({p.tecnologia})</small>
+          </button>
+        ))}
       </nav>
 
-      {/* Área de renderizado del Microfrontend activo */}
-      <main style={{ padding: "24px", maxWidth: "1200px", margin: "0 auto" }}>
-        {activeTab === "ventas" && (
-          <div>
-            <React.Suspense fallback={<p>Cargando Punto de Venta...</p>}>
-              {/* Contenedor del remoto de Ventas */}
-              <div id="mf-ventas-container" style={{ background: "white", padding: "20px", borderRadius: "8px" }}>
-                <h3>🛒 Módulo Remoto: Punto de Venta (React + IndexedDB)</h3>
-                <p>Este módulo corre como microfrontend federado con cola offline e idempotencia.</p>
-                <div style={{ display: "flex", gap: "15px", marginTop: "15px" }}>
-                  <button
-                    onClick={() => {
-                      const event = new CustomEvent("SIMULAR_VENTA_OFFLINE", {
-                        detail: { producto: "Amoxicilina 500mg", delta: -2 }
-                      });
-                      window.dispatchEvent(event);
-                      alert("Venta guardada en IndexedDB local con UUID idempotente.");
-                    }}
-                    style={{ padding: "10px 16px", background: "#2e7d32", color: "white", border: "none", borderRadius: "4px", cursor: "pointer" }}
-                  >
-                    + Registrar Venta (2x Amoxicilina)
-                  </button>
-                  <button
-                    onClick={() => {
-                      window.dispatchEvent(new CustomEvent("RECONECTAR_Y_SINCRONIZAR"));
-                      alert("Sincronizando con DynamoDB (Idempotencia) y PostgreSQL (Stock)...");
-                    }}
-                    style={{ padding: "10px 16px", background: "#0288d1", color: "white", border: "none", borderRadius: "4px", cursor: "pointer" }}
-                  >
-                    🔄 Sincronizar Cola Offline
-                  </button>
-                </div>
-              </div>
-            </React.Suspense>
-          </div>
-        )}
-
-        {activeTab === "inventario" && (
-          <div>
-            {/* Contenedor del remoto Angular montado como Custom Element */}
-            <div style={{ background: "white", padding: "20px", borderRadius: "8px" }}>
-              <h3>📦 Módulo Remoto: Inventario y Lotes (Angular Web Component)</h3>
-              <p>Renderizado mediante <code>&lt;mf-inventario-element&gt;</code> exportado por Module Federation sin colisión de <code>zone.js</code>.</p>
-
-              {/* Elemento personalizado Angular */}
-              <mf-inventario-element></mf-inventario-element>
-
-              {/* Vista fallback embebida de demostración */}
-              <div style={{ border: "1px solid #e0e0e0", borderRadius: "6px", overflow: "hidden", marginTop: "15px" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                  <thead style={{ background: "#f5f5f5" }}>
-                    <tr>
-                      <th style={{ padding: "10px", textAlign: "left" }}>Medicamento</th>
-                      <th style={{ padding: "10px", textAlign: "left" }}>N° Lote</th>
-                      <th style={{ padding: "10px", textAlign: "left" }}>Fecha Vencimiento</th>
-                      <th style={{ padding: "10px", textAlign: "left" }}>Stock Físico</th>
-                      <th style={{ padding: "10px", textAlign: "left" }}>Semáforo</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td style={{ padding: "10px" }}>Amoxicilina 500mg</td>
-                      <td style={{ padding: "10px" }}>LT-AMX-2026-01</td>
-                      <td style={{ padding: "10px" }}>2027-06-30</td>
-                      <td style={{ padding: "10px" }}>20</td>
-                      <td style={{ padding: "10px", color: "green", fontWeight: "bold" }}>🟢 Vigente (&gt;6m)</td>
-                    </tr>
-                    <tr>
-                      <td style={{ padding: "10px" }}>Amoxicilina 500mg</td>
-                      <td style={{ padding: "10px" }}>LT-AMX-2025-09</td>
-                      <td style={{ padding: "10px" }}>2026-11-15</td>
-                      <td style={{ padding: "10px" }}>15</td>
-                      <td style={{ padding: "10px", color: "#f57c00", fontWeight: "bold" }}>🟡 Por Vencer (&lt;30d)</td>
-                    </tr>
-                    <tr>
-                      <td style={{ padding: "10px" }}>Omeprazol 20mg</td>
-                      <td style={{ padding: "10px" }}>LT-OME-2026-02</td>
-                      <td style={{ padding: "10px" }}>2026-11-01</td>
-                      <td style={{ padding: "10px" }}>8</td>
-                      <td style={{ padding: "10px", color: "#d32f2f", fontWeight: "bold" }}>🔴 Crítico (Bajo Mínimo)</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {activeTab === "productos" && (
-          <React.Suspense fallback={<div style={{ padding: "20px", background: "white", borderRadius: "8px" }}>Cargando Módulo ADM de Productos...</div>}>
-            <RemoteAdminProductos />
-          </React.Suspense>
-        )}
-
-        {activeTab === "voz" && (
-          <VoiceReporter />
-        )}
+      <main style={{ padding: 24, maxWidth: 1200, margin: "0 auto" }}>
+        <div style={{ background: "white", padding: 20, borderRadius: 8 }}>
+          {activa === "ventas" && (
+            <LimiteRemoto key="ventas" nombre="Punto de Venta (mf-ventas)" comando="cd web/mf-ventas && npm start   # puerto 3002">
+              <React.Suspense fallback={<p>Cargando Punto de Venta…</p>}><PosApp /></React.Suspense>
+            </LimiteRemoto>
+          )}
+          {activa === "inventario" && (
+            <LimiteRemoto key="inventario" nombre="Inventario (mf-inventario, Angular)" comando="cd web/mf-inventario && npm start   # puerto 4200">
+              <InventarioAngular />
+            </LimiteRemoto>
+          )}
+          {activa === "productos" && (
+            <LimiteRemoto key="productos" nombre="Administración de productos (mf-admin-productos)" comando="cd web/mf-admin-productos && npm start   # puerto 3003">
+              <React.Suspense fallback={<p>Cargando módulo de productos…</p>}><AdminProductosApp /></React.Suspense>
+            </LimiteRemoto>
+          )}
+          {activa === "voz" && <VoiceReporter />}
+        </div>
       </main>
     </div>
   );

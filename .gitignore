@@ -54,3 +54,4 @@ dynamodb_data/
 n8n_data/
 .pytest_cache/
 data/
+devserver.log
