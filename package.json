@@ -24,7 +24,9 @@
     "infra:down": "docker compose -f infra/docker-compose.yml down",
     "infra:reset": "docker compose -f infra/docker-compose.yml down -v",
     "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",
-    "infra:ps": "docker compose -f infra/docker-compose.yml ps"
+    "infra:ps": "docker compose -f infra/docker-compose.yml ps",
+    "test:spike:5": "node --test --test-concurrency=1 tests/e2e/ia.e2e.test.js",
+    "test:ia": "cd ai/mcp-server && npm test && cd ../models-service && python -m pytest -q"
   },
   "devDependencies": {
     "@apollo/rover": "^0.27.0"
