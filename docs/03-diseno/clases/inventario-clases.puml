@@ -1,131 +1,125 @@
-@startuml InventarioHexagonalClases
+@startuml ClasesInventario
+' Inventario · Spring Boot 3 · Java 21 · Hexagonal · PostgreSQL
+' Clases reales de services/inventario/src/main/java. ArchUnit verifica que
+' domain no dependa de Spring, JPA ni AMQP.
+title Inventario (Hexagonal) · Diagrama de Clases · participante de CU-01
 skinparam monochrome false
-skinparam roundcorner 8
-skinparam packageFontSize 13
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
 
-package "com.farmacia.inventario.domain.model" #E8F5E9 {
-    class Producto {
-        -UUID id
-        -String codigoBarras
-        -String nombreComercial
-        -String principioActivo
-        -int stockTotal
-        -int stockMinimo
-        +boolean verificarDisponibilidad(int cant)
-        +void descontarStockDelta(int delta)
-    }
+package "domain.model / domain.service" #F3E5F5 {
+  class Producto <<aggregate root>> {
+    - id: UUID
+    - codigoBarras, nombreComercial
+    - stockTotal, stockMinimo: int
+    - requiereReceta: boolean
+    + estaBajoStockMinimo(): boolean
+    + calcularCantidadSugeridaReposicion(): int
+    + aplicarDelta(delta)
+  }
+  class Lote <<entity>> {
+    - numeroLote: String
+    - fechaVencimiento: LocalDate
+    - stockDisponible: int
+    + estaVencido(): boolean
+    + descontar(cantidad)
+    + reponer(cantidad)
+  }
+  class ReservaStock <<entity>> {
+    - ventaId, productoId, loteId: UUID
+    - cantidad: int
+    - estado: EstadoReserva
+    + confirmar(): boolean
+    + liberar(): boolean
+  }
+  enum EstadoReserva {
+    PENDIENTE
+    CONFIRMADA
+    LIBERADA
+  }
+  class LineaReserva <<value object>> {
+    productoId, cantidad
+  }
+  class AsignadorFefo <<domain service>> {
+    + {static} asignar(productoId, lotes, cantidad, hoy): Asignacion[]
+    + {static} stockVigente(lotes, hoy): int
+  }
+  class StockInsuficienteException
 
-    class Lote {
-        -UUID id
-        -String numeroLote
-        -LocalDate fechaVencimiento
-        -int stockDisponible
-        +boolean estaVencido()
-        +void descontar(int cantidad)
-    }
-
-    class ReservaStock {
-        -UUID id
-        -UUID productoId
-        -int cantidad
-        -EstadoReserva estado
-        +void confirmar()
-        +void liberarPorCompensacion()
-    }
-
-    enum EstadoReserva {
-        PENDIENTE
-        CONFIRMADA
-        LIBERADA
-    }
-
-    Producto "1" *-- "0..*" Lote
-    Producto "1" o-- "0..*" ReservaStock
+  Producto *-- "0..*" Lote
+  ReservaStock --> EstadoReserva
+  ReservaStock ..> Lote : loteId
+  AsignadorFefo ..> Lote
+  AsignadorFefo ..> StockInsuficienteException
 }
 
-package "com.farmacia.inventario.domain.port.in" #C8E6C9 {
-    interface ConsultarStockUseCase {
-        +Producto obtenerPorId(UUID id)
-        +List<Producto> listarProductos()
-    }
-    interface ReservarStockUseCase {
-        +ReservaStock reservar(UUID productoId, int cantidad)
-    }
-    interface LiberarReservaUseCase {
-        +void liberarReserva(UUID reservaId)
-    }
-    interface ActualizarStockDeltaUseCase {
-        +void aplicarDelta(UUID productoId, int delta)
-    }
+package "domain.port" #EDE7F6 {
+  interface ReservarStockUseCase <<in>>
+  interface ConfirmarReservaUseCase <<in>>
+  interface LiberarReservaUseCase <<in>>
+  interface ConsultarStockUseCase <<in>>
+  interface AdministrarProductoUseCase <<in>>
+  interface ProductoRepositoryPort <<out>> {
+    + findByIdForUpdate(id)
+  }
+  interface LoteRepositoryPort <<out>>
+  interface ReservaRepositoryPort <<out>>
+  interface EventPublisherPort <<out>>
 }
 
-package "com.farmacia.inventario.domain.port.out" #C8E6C9 {
-    interface ProductoRepositoryPort {
-        +Optional<Producto> findById(UUID id)
-        +Producto save(Producto p)
-        +List<Producto> findAll()
-    }
-    interface LoteRepositoryPort {
-        +List<Lote> findByProductoId(UUID productoId)
-        +Lote save(Lote lote)
-    }
-    interface EventPublisherPort {
-        +void publish(Object domainEvent)
-    }
+package "application.service" #E8F5E9 {
+  class InventarioApplicationService {
+    + reservarParaVenta(ventaId, lineas): ResultadoReserva
+    + confirmarReservasDeVenta(ventaId): int
+    + liberarReservaPorVenta(ventaId, motivo): int
+    + reservasDeVenta(ventaId)
+  }
+  class ParticipanteSagaVenta {
+    + procesarSolicitudReserva(ventaId, lineas): boolean
+    «transacción 1: reservar · transacción 2: reserva_fallida»
+  }
+
+  InventarioApplicationService ..|> ReservarStockUseCase
+  InventarioApplicationService ..|> ConfirmarReservaUseCase
+  InventarioApplicationService ..|> LiberarReservaUseCase
+  InventarioApplicationService ..|> ConsultarStockUseCase
+  InventarioApplicationService ..|> AdministrarProductoUseCase
+  InventarioApplicationService --> ProductoRepositoryPort
+  InventarioApplicationService --> LoteRepositoryPort
+  InventarioApplicationService --> ReservaRepositoryPort
+  InventarioApplicationService --> EventPublisherPort
+  InventarioApplicationService ..> AsignadorFefo
+  ParticipanteSagaVenta --> InventarioApplicationService
+  ParticipanteSagaVenta --> EventPublisherPort
 }
 
-package "com.farmacia.inventario.application.service" #FFF9C4 {
-    class InventarioApplicationService {
-        -ProductoRepositoryPort productoRepo
-        -LoteRepositoryPort loteRepo
-        -EventPublisherPort eventPublisher
-        +Producto obtenerPorId(UUID id)
-        +ReservaStock reservar(UUID productoId, int cantidad)
-        +void liberarReserva(UUID reservaId)
-        +void aplicarDelta(UUID productoId, int delta)
-    }
+package "infrastructure.adapter" #FFF8E1 {
+  class InventarioRabbitMQConsumer <<in · amqp>> {
+    + handleReservarStock(msg)
+    + handleCompensacion(msg)
+    + handleConfirmacion(msg)
+  }
+  class InventarioGraphQLController <<in · graphql>>
+  class ProductoRepositoryAdapter <<out · JPA>>
+  class LoteRepositoryAdapter <<out · JPA>>
+  class ReservaRepositoryAdapter <<out · JPA>>
+  class OutboxEventPublisher <<out>> {
+    escribe en outbox_events
+  }
+  class OutboxRelay <<scheduled>> {
+    publica y marca enviados
+  }
+
+  InventarioRabbitMQConsumer --> ParticipanteSagaVenta : saga.reservar.stock
+  InventarioRabbitMQConsumer --> ConfirmarReservaUseCase : saga.confirmar.venta
+  InventarioRabbitMQConsumer --> LiberarReservaUseCase : saga.compensar.inventario
+  InventarioGraphQLController --> ConsultarStockUseCase
+  InventarioGraphQLController --> AdministrarProductoUseCase
+  ProductoRepositoryAdapter ..|> ProductoRepositoryPort
+  LoteRepositoryAdapter ..|> LoteRepositoryPort
+  ReservaRepositoryAdapter ..|> ReservaRepositoryPort
+  OutboxEventPublisher ..|> EventPublisherPort
+  OutboxRelay ..> OutboxEventPublisher : misma tabla
 }
-
-package "com.farmacia.inventario.infrastructure.adapter.in" #E1F5FE {
-    class InventarioGraphQLController <<Adapter>> {
-        -ConsultarStockUseCase consultarStockUseCase
-        -ReservarStockUseCase reservarStockUseCase
-        +Producto producto(UUID id)
-        +ReservaStock reservarStock(UUID id, int cant)
-    }
-    class InventarioRabbitMQConsumer <<Adapter>> {
-        -ActualizarStockDeltaUseCase deltaUseCase
-        -LiberarReservaUseCase liberarUseCase
-        +void handleVentaConfirmada(String payload)
-        +void handleCompensacion(String payload)
-    }
-}
-
-package "com.farmacia.inventario.infrastructure.adapter.out" #E1F5FE {
-    class ProductoJpaAdapter <<Adapter>> {
-        -SpringDataProductoRepository jpaRepo
-    }
-    class RabbitMQEventPublisherAdapter <<Adapter>> {
-        -RabbitTemplate rabbitTemplate
-    }
-}
-
-' Relaciones de dependencia hacia adentro (Hexagonal estricta)
-InventarioApplicationService ..|> ConsultarStockUseCase
-InventarioApplicationService ..|> ReservarStockUseCase
-InventarioApplicationService ..|> LiberarReservaUseCase
-InventarioApplicationService ..|> ActualizarStockDeltaUseCase
-InventarioApplicationService --> ProductoRepositoryPort
-InventarioApplicationService --> LoteRepositoryPort
-InventarioApplicationService --> EventPublisherPort
-InventarioApplicationService --> Producto
-
-InventarioGraphQLController --> ConsultarStockUseCase
-InventarioGraphQLController --> ReservarStockUseCase
-InventarioRabbitMQConsumer --> ActualizarStockDeltaUseCase
-InventarioRabbitMQConsumer --> LiberarReservaUseCase
-
-ProductoJpaAdapter ..|> ProductoRepositoryPort
-RabbitMQEventPublisherAdapter ..|> EventPublisherPort
 
 @enduml

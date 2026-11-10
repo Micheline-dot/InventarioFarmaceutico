@@ -242,22 +242,22 @@ Son tres personas, así que los bloques se agrupan en tres frentes. Cada frente 
 
 ### Bloque B — Offline y sincronización
 
-- [ ] Cola local en IndexedDB (web)
+- [x] Cola local en IndexedDB (web)
 - [ ] Cola local en SQLite (móvil)
-- [ ] Generación de UUID en el cliente como clave de idempotencia
+- [x] Generación de UUID en el cliente como clave de idempotencia
 - [ ] Movimientos de stock relativos, nunca absolutos
 - [ ] Envío controlado de la cola al recuperar conexión
 - [x] Reintentos con espera creciente
 - [x] Circuit Breaker en el cliente de sincronización (y en la llamada al proveedor, ADR-009)
 - [ ] Estrategia de resolución de conflictos documentada
 - [ ] Límite de ventas offline por lote
-- [ ] Indicador visible de operaciones pendientes
+- [x] Indicador visible de operaciones pendientes
 
 ### Bloque C — Interfaces
 
-- [ ] Shell React con Module Federation
-- [ ] Módulo Angular remoto: panel de inventario y lotes
-- [ ] Pantalla de punto de venta
+- [x] Shell React con Module Federation
+- [x] Módulo Angular remoto: panel de inventario y lotes
+- [x] Pantalla de punto de venta: búsqueda por nombre/lote, cuadrícula 5 × 5 con foto por producto, detalle de cada venta
 - [ ] Pantalla de compras y proveedores
 - [ ] Pantalla de reportes
 - [ ] PWA instalable con indicador de conexión
@@ -385,7 +385,7 @@ Un requisito se da por cumplido solo si se puede mostrar funcionando en menos de
 | Tres bases de datos | Cada servicio escribiendo solo en la suya | ☐ |
 | Tres arquitecturas | La prueba de arquitectura fallando al introducir una dependencia prohibida | ☐ |
 | Tolerancia a fallos | Apagar un servicio y mostrar el Circuit Breaker actuando | ✅ `npm run test:tolerancia` |
-| ICONIX | La cadena CU-01 completa: caso de uso, robustez, secuencia, código | ☐ |
+| ICONIX | La cadena CU-01 completa: caso de uso, robustez, secuencia, código | ✅ CU-01 → robustez → secuencia → clases → código y pruebas |
 
 **Orden del recorrido en la defensa.** Empezar por la venta offline: deja montado el escenario para la saga, la idempotencia y la sincronización, y esos tres se defienden solos a partir de ahí. Terminar con el reporte por voz, que es lo que mejor impresiona.
 

@@ -1,40 +1,83 @@
 @startuml RobustezCU01
+' Diagrama de robustez de CU-01 (ICONIX). Reglas:
+'   actor ↔ boundary · boundary ↔ control · control ↔ control · control ↔ entity
+'   (un boundary nunca habla con una entity, ni dos boundaries entre sí).
+' Los números remiten a los pasos del caso de uso CU-01.
+title CU-01 Registrar Venta · Diagrama de Robustez
 skinparam monochrome false
 skinparam roundcorner 8
+skinparam packageStyle rectangle
+left to right direction
 
-actor "Cajero / Farmacéutico" as User
-boundary "Pantalla POS (MF-Ventas)" as UIVentas
-boundary "Cola Offline (IndexedDB/SQLite)" as OfflineStorage
-control "Controlador Sincronización" as SyncCtrl
-control "Filtro Idempotencia (Compras)" as IdemCtrl
-entity "Tabla ClaveIdempotencia (DynamoDB)" as IdemDB
-control "Controlador Ventas (Clean)" as VentasCtrl
-entity "Colección Venta (MongoDB)" as VentaDB
-control "Controlador Stock (Hexagonal)" as StockCtrl
-entity "Tabla Lote/Reserva (PostgreSQL)" as PostgresDB
+actor "Cajero" as Cajero
 
-User -> UIVentas : Registrar venta sin red
-UIVentas -> OfflineStorage : Guardar ticket + UUID idempotente
-OfflineStorage --> UIVentas : Ticket emitido (offline)
+package "Punto de Venta (MF Ventas · navegador)" {
+  boundary "Pantalla POS\n(búsqueda, cuadrícula 5×5,\nticket, detalle de venta)" as Pantalla
+  control "Filtrar catálogo\n(nombre, lote, código)" as Filtrar
+  control "Armar ticket\n(stock vendible, receta)" as Armar
+  control "Sincronizar cola\n(Circuit Breaker)" as Sincronizar
+  control "Consultar detalle\nde venta" as ConsultarVenta
+  entity "Cola offline\n(IndexedDB)" as Cola
+  entity "Catálogo en memoria" as Catalogo
+}
 
-... Red restablecida ...
+boundary "API Gateway\n(Apollo Router)" as Gateway
 
-OfflineStorage -> SyncCtrl : Disparar sincronización (delta -2, UUID)
-SyncCtrl -> IdemCtrl : Validar idempotencia(UUID)
-IdemCtrl -> IdemDB : attribute_not_exists(UUID)
-alt Primera vez que llega
-    IdemDB --> IdemCtrl : Aceptado (guarda TTL 24h)
-    IdemCtrl -> VentasCtrl : Procesar venta
-    VentasCtrl -> VentaDB : Guardar documento Venta
-    VentasCtrl -> StockCtrl : Descontar delta stock (-2)
-    StockCtrl -> PostgresDB : UPDATE lotes SET stock = stock - 2
-    PostgresDB --> StockCtrl : OK
-    StockCtrl --> SyncCtrl : Sincronización Exitosa
-    SyncCtrl --> UIVentas : Actualizar estado: CONFIRMADA
-else Clave duplicada (reintento)
-    IdemDB --> IdemCtrl : ConditionalCheckFailed
-    IdemCtrl --> SyncCtrl : Retorna respuesta previa en caché
-    SyncCtrl --> UIVentas : Confirmado (sin duplicar stock)
-end
+package "Ventas (PHP · Clean · MongoDB)" {
+  control "Registrar venta\n(valida total, idempotencia)" as Registrar
+  control "Publicar outbox\n(worker)" as Relay
+  control "Manejar comandos\nde la saga" as ManejarVenta
+  entity "Venta + outbox embebido" as Venta
+}
+
+boundary "Broker de eventos\n(RabbitMQ)" as Broker
+
+package "Compras (Node · DDD · DynamoDB)" {
+  control "Orquestar saga" as Orquestar
+  control "Crear borrador\nde reposición" as CrearBorrador
+  entity "SagaVenta" as Saga
+  entity "OrdenDeCompra\n(BORRADOR)" as Orden
+}
+
+package "Inventario (Java · Hexagonal · PostgreSQL)" {
+  control "Reservar stock\n(FEFO, todo o nada)" as Reservar
+  control "Confirmar / liberar\nreservas" as CerrarReservas
+  entity "Producto / Lote" as Lote
+  entity "ReservaStock" as Reserva
+  entity "outbox_events" as OutboxInv
+}
+
+Cajero --> Pantalla : 1, 3, 5, 14
+Pantalla --> Filtrar : 2
+Filtrar --> Catalogo
+Pantalla --> Armar : 4
+Armar --> Catalogo
+Pantalla --> Sincronizar : 6 Cobrar
+Sincronizar --> Cola : 6 encolar con idempotencyKey
+Sincronizar --> Gateway : 7 registrarVentaOffline
+
+Gateway --> Registrar : 8
+Registrar --> Venta : 8 SINCRONIZANDO + venta.iniciada
+Relay --> Venta : 9 leer pendientes
+Relay --> Broker : 9 venta.iniciada
+
+Broker --> Orquestar : 10, 12
+Orquestar --> Saga : 10 INICIADA → … → CONFIRMADA
+Orquestar --> Broker : saga.reservar.stock /\nsaga.confirmar.venta /\ncompensaciones
+Orquestar --> CrearBorrador : 12
+CrearBorrador --> Orden : 12 BORRADOR (FA-3: ANULADA)
+
+Broker --> Reservar : 11
+Reservar --> Lote : 11 SELECT … FOR UPDATE
+Reservar --> Reserva : 11 PENDIENTE
+Reservar --> OutboxInv : 11 stock.reservado
+Broker --> CerrarReservas : 13 / FA-3
+CerrarReservas --> Reserva : CONFIRMADA | LIBERADA
+
+Broker --> ManejarVenta : 13 / FA-2 / FA-3
+ManejarVenta --> Venta : CONFIRMADA | RECHAZADA | COMPENSADA
+
+Pantalla --> ConsultarVenta : 14
+ConsultarVenta --> Gateway : 15 venta + sagaVenta (consulta federada)
 
 @enduml

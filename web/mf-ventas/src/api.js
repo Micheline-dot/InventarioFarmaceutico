@@ -20,8 +20,19 @@ export async function gql(query, variables = {}) {
   return cuerpo.data;
 }
 
-export const CATALOGO = `{ productos { id codigoBarras nombreComercial concentracion requiereReceta stockTotal
-  lotes { fechaVencimiento stockDisponible } } }`;
+export const CATALOGO = `{ productos { id codigoBarras nombreComercial principioActivo concentracion requiereReceta stockTotal stockMinimo
+  lotes { numeroLote fechaVencimiento stockDisponible } } }`;
+
+export const VENTAS_RECIENTES = `{ ventas { id numeroTicket fechaEmision estado total items { cantidad } } }`;
+
+export const DETALLE_VENTA = `query($id: ID!) {
+  venta(id: $id) {
+    id numeroTicket fechaEmision estado motivo total
+    items { productoId descripcion cantidad precioUnitario subtotal producto { nombreComercial concentracion } }
+    recetaMedica { requerida medicoMatricula }
+  }
+  sagaVenta(ventaId: $id) { estado historial { paso resultado detalle fecha } ordenReposicion { id estado } }
+}`;
 
 export const REGISTRAR_VENTA = `mutation($k: String!, $items: [ItemVentaInput!]!, $total: Float!, $m: String) {
   registrarVentaOffline(idempotencyKey: $k, items: $items, total: $total, medicoMatricula: $m) { id numeroTicket estado }

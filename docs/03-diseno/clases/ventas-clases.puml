@@ -1,116 +1,123 @@
-@startuml VentasCleanClases
+@startuml ClasesVentas
+' Ventas · PHP 8.3 sin framework · Clean Architecture · MongoDB
+' Clases reales de services/ventas/app. Deptrac verifica que las dependencias
+' apunten hacia adentro: Domain ← UseCases ← Presenters / Infrastructure.
+title Ventas (Clean Architecture) · Diagrama de Clases · participante de CU-01
 skinparam monochrome false
-skinparam roundcorner 8
-skinparam packageFontSize 13
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
 
-package "App\\Domain\\Entities" #FFF3E0 {
-    class Venta {
-        -string $id
-        -string $idempotencyKey
-        -DateTime $fechaEmision
-        -EstadoVenta $estado
-        -array $items
-        -float $total
-        +agregarItem(ItemVenta $item)
-        +confirmar(): void
-        +compensar(): void
-        +getTotal(): float
-    }
+package "Domain (entidades y reglas)" #FFF3E0 {
+  class Venta <<entity>> {
+    - id: string
+    - idempotencyKey: string
+    - numeroTicket: string
+    - estado: EstadoVenta
+    - items: ItemVenta[]
+    - recetaMedica: ?RecetaMedica
+    - motivo: ?string
+    - eventos: EventoDominio[]
+    + {static} registrar(...): Venta
+    + confirmar(eventId, ahora): bool
+    + compensar(motivo, eventId, ahora): bool
+    + rechazar(motivo, eventId, ahora): bool
+    + getTotal(): float
+    + extraerEventos(): EventoDominio[]
+  }
+  class ItemVenta <<value object>> {
+    - productoId, descripcion
+    - cantidad, precioUnitario
+  }
+  class RecetaMedica <<value object>> {
+    - medicoMatricula, recetaUrl
+  }
+  class EventoDominio <<outbox>> {
+    - eventId, routingKey
+    - payload, publicado
+  }
+  enum EstadoVenta {
+    SINCRONIZANDO
+    CONFIRMADA
+    COMPENSADA
+    RECHAZADA
+  }
+  class TransicionInvalidaException
+  class VentaDuplicadaException
+  class VentaNoEncontradaException
+  interface VentaRepositoryInterface <<port>> {
+    + save(Venta)
+    + findById(id): ?Venta
+    + findByIdempotencyKey(key): ?Venta
+  }
+  interface OutboxStoreInterface <<port>> {
+    + pendientes(limite): array
+    + marcarPublicado(ventaId, eventId)
+  }
+  interface EventBusInterface <<port>> {
+    + publicar(routingKey, cuerpo, messageId)
+  }
 
-    class ItemVenta {
-        -string $productoId
-        -string $nombre
-        -int $cantidad
-        -float $precioUnitario
-        +getSubtotal(): float
-    }
-
-    enum EstadoVenta {
-        BORRADOR
-        CONFIRMADA
-        COMPENSADA
-        PENDIENTE
-    }
-
-    Venta "1" *-- "1..*" ItemVenta
+  Venta *-- "1..*" ItemVenta
+  Venta *-- "0..1" RecetaMedica
+  Venta *-- "0..*" EventoDominio : outbox embebido
+  Venta --> EstadoVenta
 }
 
-package "App\\UseCases" #FFE0B2 {
-    class RegistrarVentaOfflineUseCase {
-        -VentaRepositoryInterface $repo
-        -TransactionalOutboxInterface $outbox
-        +execute(RegistrarVentaDTO $dto): VentaResponseDTO
-    }
+package "UseCases" #E8F5E9 {
+  class RegistrarVentaOfflineUseCase {
+    + execute(idempotencyKey, items, total, ...): Venta
+  }
+  class ConfirmarVentaUseCase
+  class CompensarVentaUseCase
+  class RechazarVentaUseCase
+  class PublicarEventosPendientesUseCase {
+    + execute(limite = 50): int
+  }
+  class ConsultarVentasUseCase
+  class ObtenerReporteVentasUseCase
 
-    class ConfirmarVentaUseCase {
-        -VentaRepositoryInterface $repo
-        +execute(string $ventaId): void
-    }
-
-    class CompensarVentaUseCase {
-        -VentaRepositoryInterface $repo
-        -TransactionalOutboxInterface $outbox
-        +execute(string $ventaId, string $motivo): void
-    }
-
-    class ObtenerReporteVentasUseCase {
-        -VentaRepositoryInterface $repo
-        +execute(DateTime $desde, DateTime $hasta): ReporteVentasDTO
-    }
+  RegistrarVentaOfflineUseCase --> VentaRepositoryInterface
+  RegistrarVentaOfflineUseCase ..> VentaDuplicadaException : carrera de reintentos
+  ConfirmarVentaUseCase --> VentaRepositoryInterface
+  CompensarVentaUseCase --> VentaRepositoryInterface
+  RechazarVentaUseCase --> VentaRepositoryInterface
+  PublicarEventosPendientesUseCase --> OutboxStoreInterface
+  PublicarEventosPendientesUseCase --> EventBusInterface
 }
 
-package "App\\Presenters" #FFCC80 {
-    class VentaPresenter {
-        +present(Venta $venta): VentaResponseDTO
-        +presentList(array $ventas): array
-    }
-
-    class VentaResponseDTO {
-        +string $id
-        +string $fecha
-        +float $total
-        +string $estado
-        +array $items
-    }
+package "Presenters" #F3E5F5 {
+  class VentaPresenter
+  class VentaDTO
+  class ReporteVentasDTO
 }
 
-package "App\\Infrastructure" #ECEFF1 {
-    interface VentaRepositoryInterface {
-        +save(Venta $v): void
-        +findById(string $id): ?Venta
-        +findByDateRange(DateTime $d1, DateTime $d2): array
-    }
+package "Infrastructure" #FFF8E1 {
+  class MongoVentaRepository {
+    índice único idempotencyKey
+    estado + outbox en un updateOne
+  }
+  class RabbitMQEventBus
+  class RabbitMQVentaConsumer
+  class ManejadorComandosSaga {
+    + manejar(routingKey, payload): string
+  }
+  class VentasGraphQLController
+  class VentasSchemaFactory <<subgrafo federado>>
+  class "bin/worker.php" as Worker <<proceso>>
 
-    class MongoVentaRepository {
-        -MongoDB\\Client $client
-        +save(Venta $v): void
-        +findById(string $id): ?Venta
-    }
-
-    class RabbitMQVentaPublisher {
-        +publishVentaIniciada(Venta $v): void
-    }
-
-    class VentasGraphQLController {
-        -RegistrarVentaOfflineUseCase $registrarUC
-        -ObtenerReporteVentasUseCase $reporteUC
-        +registrarVenta($args): array
-        +reporteVentas($args): array
-    }
+  MongoVentaRepository ..|> VentaRepositoryInterface
+  MongoVentaRepository ..|> OutboxStoreInterface
+  RabbitMQEventBus ..|> EventBusInterface
+  RabbitMQVentaConsumer --> ManejadorComandosSaga
+  ManejadorComandosSaga --> ConfirmarVentaUseCase : saga.confirmar.venta
+  ManejadorComandosSaga --> CompensarVentaUseCase : saga.compensar.venta
+  ManejadorComandosSaga --> RechazarVentaUseCase : saga.rechazar.venta
+  VentasGraphQLController --> VentasSchemaFactory
+  VentasSchemaFactory --> RegistrarVentaOfflineUseCase
+  VentasSchemaFactory --> ConsultarVentasUseCase
+  VentasSchemaFactory --> VentaPresenter
+  Worker --> PublicarEventosPendientesUseCase
+  Worker --> RabbitMQVentaConsumer
 }
-
-' Dependencias hacia adentro
-RegistrarVentaOfflineUseCase --> VentaRepositoryInterface
-RegistrarVentaOfflineUseCase --> Venta
-RegistrarVentaOfflineUseCase --> VentaPresenter
-ConfirmarVentaUseCase --> VentaRepositoryInterface
-CompensarVentaUseCase --> VentaRepositoryInterface
-
-VentaPresenter --> VentaResponseDTO
-VentaPresenter --> Venta
-
-MongoVentaRepository ..|> VentaRepositoryInterface
-VentasGraphQLController --> RegistrarVentaOfflineUseCase
-VentasGraphQLController --> ObtenerReporteVentasUseCase
 
 @enduml

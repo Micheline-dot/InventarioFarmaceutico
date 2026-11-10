@@ -1,53 +1,122 @@
 @startuml SecuenciaCU01
+' Secuencia de CU-01 derivada del diagrama de robustez. Los nombres son las
+' clases reales del código. Los servicios NUNCA se llaman entre sí: hacia
+' abajo solo por el gateway, hacia los lados solo por RabbitMQ.
+title CU-01 Registrar Venta · Diagrama de Secuencia
 skinparam monochrome false
 skinparam roundcorner 8
-autonumber
+skinparam sequenceMessageAlign center
+autonumber "<b>[0]"
 
 actor "Cajero" as Cajero
-participant "Shell/MF-Ventas (React)" as UI
-participant "OfflineSyncManager" as SyncMgr
-database "IndexedDB / SQLite" as LocalDB
-participant "Gateway Apollo" as Gateway
-participant "Compras (Node · Express · DDD)" as ComprasSvc
-database "DynamoDB (Idempotency)" as DynamoDB
-participant "Ventas (PHP 8.3 · Clean)" as VentasSvc
-database "MongoDB" as MongoDB
-participant "Inventario (Spring Boot · Hexagonal)" as InvSvc
-database "PostgreSQL" as Postgres
+box "MF Ventas (navegador)" #E8F5E9
+  participant "PosApp" as POS
+  participant "offlineQueue\n(IndexedDB)" as Cola
+  participant "circuitoSincronizacion" as CB
+end box
+participant "Apollo Router" as GW
+box "Ventas · PHP · MongoDB" #FFF3E0
+  participant "RegistrarVenta\nOfflineUseCase" as RegVenta
+  participant "Venta" as Venta
+  database "MongoDB\n(venta + outbox)" as Mongo
+  participant "worker.php\n(PublicarEventos\nPendientesUseCase)" as Worker
+  participant "ManejadorComandosSaga" as ManejadorV
+end box
+queue "RabbitMQ\nfarmacia.events" as MQ
+box "Compras · Node · DynamoDB" #E3F2FD
+  participant "SagaOrchestrator" as Orq
+  database "DynamoDB\n(SagasVenta, OrdenesCompra)" as Dynamo
+end box
+box "Inventario · Java · PostgreSQL" #F3E5F5
+  participant "ParticipanteSagaVenta /\nInventarioApplicationService" as Inv
+  participant "AsignadorFefo" as Fefo
+  database "PostgreSQL\n(lotes, reservas, outbox)" as PG
+end box
 
-Cajero -> UI : Ingresar venta (2x Amoxicilina) [Modo Offline]
-UI -> LocalDB : storeOfflineSale(salePayload, uuid)
-LocalDB --> UI : ACK almacenado localmente
-UI --> Cajero : Ticket provisorio emitido
+== Registro en el dispositivo (pasos 1–6) ==
+Cajero -> POS : buscar("amoxi" | "LT-AMX…") y tocar producto
+POS -> POS : filtrarCatalogo() · stockVendible()
+Cajero -> POS : Cobrar
+POS -> Cola : encolarVentaOffline({ idempotencyKey: uuid, items, total })
+POS --> Cajero : ticket provisional
 
-... Conexión a Internet Restablecida ...
-
-SyncMgr -> LocalDB : getPendingSales()
-LocalDB --> SyncMgr : [salePayload, uuid]
-SyncMgr -> Gateway : POST /graphql mutation SincronizarVenta(uuid, delta: -2)
-Gateway -> ComprasSvc : validarYRegistrarClave(uuid)
-ComprasSvc -> DynamoDB : PutItem condition: attribute_not_exists(PK=uuid)
-
-alt Clave nueva (Transacción exitosa)
-    DynamoDB --> ComprasSvc : Insert OK (TTL: 86400s)
-    ComprasSvc --> Gateway : Idempotencia confirmada
-    Gateway -> VentasSvc : registrarVenta(salePayload)
-    VentasSvc -> MongoDB : insertOne(ticketDocument)
-    MongoDB --> VentasSvc : Ticket guardado
-    VentasSvc -> InvSvc : actualizarStockDelta(productoId, delta: -2)
-    InvSvc -> Postgres : UPDATE lotes SET stock_disponible = stock_disponible - 2
-    Postgres --> InvSvc : Rows updated: 1
-    InvSvc --> Gateway : Stock actualizado
-    Gateway --> SyncMgr : HTTP 200 { status: "CONFIRMADA", ticketId: "TK-9921" }
-    SyncMgr -> LocalDB : markAsSynced(uuid)
-    SyncMgr --> UI : Notificar sincronización exitosa
-else Clave duplicada (Reintento de red)
-    DynamoDB --> ComprasSvc : ConditionalCheckFailedException
-    ComprasSvc -> DynamoDB : GetItem(PK=uuid)
-    DynamoDB --> ComprasSvc : CachedResponse(ticketId: "TK-9921")
-    ComprasSvc --> Gateway : CachedResponse
-    Gateway --> SyncMgr : HTTP 200 { status: "CONFIRMADA_PREVIA", ticketId: "TK-9921" }
-    SyncMgr -> LocalDB : markAsSynced(uuid)
+== Sincronización (paso 7) ==
+POS -> CB : puedeIntentar()
+alt circuito CERRADO o SEMIABIERTO
+  POS -> GW : mutation registrarVentaOffline(idempotencyKey, items, total)
+  GW -> RegVenta : execute(...)
+  RegVenta -> RegVenta : findByIdempotencyKey()
+  alt clave nueva
+    RegVenta -> Venta : registrar() → SINCRONIZANDO\n+ evento venta.iniciada
+    RegVenta -> Mongo : insertOne(venta + outbox)\n(índice único idempotencyKey)
+  else clave repetida (FA-1)
+    RegVenta -> Mongo : findByIdempotencyKey()
+    note right of RegVenta : devuelve la venta existente:\nni segundo ticket ni segundo descuento
+  end
+  RegVenta --> GW : Venta { id, numeroTicket, estado }
+  GW --> POS : ticket definitivo
+  POS -> Cola : eliminarVentaSincronizada(key)
+  POS -> CB : registrarExito()
+else circuito ABIERTO (FA-4)
+  POS --> Cajero : "Servidor no disponible · reintento en N s"
+  note over POS, CB : la venta sigue en la cola;\nespera 5 s, 10 s, 20 s… hasta 60 s
 end
+
+== Outbox de Ventas (paso 8–9) ==
+Worker -> Mongo : pendientes()
+Worker -> MQ : publish venta.iniciada
+Worker -> Mongo : marcarPublicado(eventId)
+
+== Saga orquestada (pasos 10–13) ==
+MQ -> Orq : venta.iniciada
+Orq -> Dynamo : save(SagaVenta INICIADA)
+Orq -> MQ : saga.reservar.stock
+MQ -> Inv : saga.reservar.stock
+Inv -> PG : SELECT … FOR UPDATE (productos y lotes, en orden de id)
+Inv -> Fefo : asignar(lotes vigentes, cantidad)
+alt hay stock vigente para todos los ítems
+  Inv -> PG : descontar lotes + ReservaStock PENDIENTE\n+ outbox stock.reservado   «una transacción»
+  Inv -> MQ : stock.reservado (relay del outbox)
+  MQ -> Orq : stock.reservado (productosBajoMinimo)
+  Orq -> Dynamo : save(STOCK_RESERVADO)
+  opt algún producto quedó bajo el mínimo
+    Orq -> Dynamo : save(OrdenDeCompra BORRADOR)
+  end
+  alt borrador registrado (o no hacía falta)
+    Orq -> Dynamo : save(CONFIRMADA)
+    Orq -> MQ : saga.confirmar.venta
+    MQ -> ManejadorV : saga.confirmar.venta
+    ManejadorV -> Mongo : Venta.confirmar() → CONFIRMADA
+    MQ -> Inv : saga.confirmar.venta
+    Inv -> PG : ReservaStock → CONFIRMADA
+  else el borrador falla (FA-3): compensar los tres servicios
+    Orq -> Dynamo : save(COMPENSANDO)
+    Orq -> Dynamo : OrdenDeCompra.anular() → ANULADA
+    Orq -> MQ : saga.compensar.inventario + saga.compensar.venta
+    MQ -> Inv : saga.compensar.inventario
+    Inv -> PG : liberar reservas, reponer lotes
+    Inv -> MQ : stock.liberado
+    MQ -> ManejadorV : saga.compensar.venta
+    ManejadorV -> Mongo : Venta.compensar(motivo) → COMPENSADA
+    MQ -> Orq : stock.liberado
+    Orq -> Dynamo : save(COMPENSADA)
+  end
+else stock insuficiente o lote vencido (FA-2)
+  Inv -> PG : ROLLBACK (no se toca ningún lote)
+  Inv -> PG : outbox stock.reserva_fallida   «transacción nueva»
+  Inv -> MQ : stock.reserva_fallida
+  MQ -> Orq : stock.reserva_fallida
+  Orq -> Dynamo : save(RECHAZADA)
+  Orq -> MQ : saga.rechazar.venta
+  MQ -> ManejadorV : saga.rechazar.venta
+  ManejadorV -> Mongo : Venta.rechazar(motivo) → RECHAZADA
+end
+
+== Visualizar la venta (pasos 14–15) ==
+Cajero -> POS : abrir detalle de la venta
+POS -> GW : query venta(id) + sagaVenta(id)
+note right of GW : consulta federada: Ventas aporta la venta,\nInventario el nombre del producto (_entities),\nCompras el historial de la saga
+GW --> POS : ítems, total, estado, pasos de la saga
+POS --> Cajero : detalle con el recorrido de la venta
 
 @enduml

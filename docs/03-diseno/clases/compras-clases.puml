@@ -1,106 +1,149 @@
-@startuml ComprasDDDClases
+@startuml ClasesCompras
+' Compras · Node.js + Express + TypeScript · DDD · DynamoDB
+' Clases reales de services/compras/src. dependency-cruiser verifica que
+' domain no dependa de application ni de infrastructure.
+title Compras (DDD) · Diagrama de Clases · orquestador de la saga de CU-01
 skinparam monochrome false
-skinparam roundcorner 8
-skinparam packageFontSize 13
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
 
-package "src/domain" #E3F2FD {
-    package "aggregates" {
-        class OrdenDeCompra <<Aggregate Root>> {
-            -ordenId: string
-            -proveedorId: string
-            -estado: EstadoOrden
-            -detalles: DetalleOrden[]
-            -montoTotal: number
-            -fechaCreacion: Date
-            +agregarDetalle(detalle: DetalleOrden): void
-            +aprobar(): void
-            +cancelarPorCompensacion(motivo: string): void
-            +obtenerMontoTotal(): number
-        }
-    }
+package "domain" #E3F2FD {
+  class SagaVenta <<aggregate root>> {
+    - ventaId: string
+    - estado: EstadoSaga
+    - items: ItemSaga[]
+    - historial: PasoSaga[]
+    - productosBajoMinimo: ProductoBajoMinimo[]
+    - ordenReposicionId?: string
+    - motivo?: string
+    + {static} iniciar(ventaId, items): SagaVenta
+    + registrarStockReservado(bajoMinimo): boolean
+    + registrarBorradorReposicion(ordenId): boolean
+    + confirmar(detalle): boolean
+    + iniciarCompensacion(motivo, ordenId?): boolean
+    + registrarBorradorAnulado(ordenId): boolean
+    + marcarCompensada(reservasLiberadas): boolean
+    + rechazar(motivo): boolean
+  }
+  class OrdenDeCompra <<aggregate root>> {
+    - ordenId: string
+    - proveedorId: string
+    - estado: EstadoOrden
+    - detalles: IDetalleOrden[]
+    - ventaOrigenId?: string
+    - ultimoError?: string
+    + {static} crearBorrador(datos): OrdenDeCompra
+    + agregarDetalle(productoId, Cantidad, PrecioUnitario)
+    + aprobar(confirmacion): boolean
+    + registrarIntentoFallido(motivo)
+    + anular(motivo): boolean
+    + marcarEntregada()
+    + calcularMontoTotal(): number
+  }
+  enum EstadoSaga {
+    INICIADA
+    STOCK_RESERVADO
+    CONFIRMADA
+    COMPENSANDO
+    COMPENSADA
+    RECHAZADA
+  }
+  enum EstadoOrden {
+    BORRADOR
+    APROBADA
+    ANULADA
+    ENTREGADA
+  }
+  class Cantidad <<value object>>
+  class PrecioUnitario <<value object>>
+  class ClaveIdempotencia <<value object>> {
+    + expiresAtTimestamp: number
+  }
+  interface ISagaVentaRepository <<port>>
+  interface IOrdenCompraRepository <<port>>
+  interface IIdempotenciaRepository <<port>>
 
-    package "value-objects" {
-        class ClaveIdempotencia <<Value Object>> {
-            -valor: string
-            -ttl: number
-            +constructor(valor: string, ttlSeconds: number)
-            +getValor(): string
-            +isExpired(): boolean
-        }
-
-        class Cantidad <<Value Object>> {
-            -valor: number
-            +constructor(cant: number)
-            +getValor(): number
-            +sumar(otra: Cantidad): Cantidad
-        }
-
-        enum EstadoOrden {
-            SOLICITADA
-            APROBADA
-            CANCELADA
-            ENTREGADA
-        }
-    }
-
-    package "repositories" {
-        interface IOrdenCompraRepository {
-            +save(orden: OrdenDeCompra): Promise<void>
-            +findById(id: string): Promise<OrdenDeCompra | null>
-            +findRecent(dias: number): Promise<OrdenDeCompra[]>
-        }
-
-        interface IIdempotenciaRepository {
-            +verificarYRegistrar(clave: ClaveIdempotencia, responseJson: string): Promise<boolean>
-            +obtenerRespuestaPrevia(clave: string): Promise<string | null>
-        }
-    }
+  SagaVenta --> EstadoSaga
+  OrdenDeCompra --> EstadoOrden
+  OrdenDeCompra *-- "1..*" Cantidad
+  OrdenDeCompra *-- "1..*" PrecioUnitario
+  SagaVenta ..> OrdenDeCompra : ordenReposicionId
 }
 
-package "src/application" #BBDEFB {
-    class SagaOrchestrator {
-        -ordenRepo: IOrdenCompraRepository
-        -eventPublisher: ISagaMessagePublisher
-        +iniciarSagaReposicion(productoId: string, cantidad: number): Promise<void>
-        +compensarSaga(ordenId: string, motivo: string): Promise<void>
-    }
+package "application" #E8F5E9 {
+  class SagaOrchestrator {
+    + onVentaIniciada(evento)
+    + onStockReservado(evento)
+    + onReservaFallida(evento)
+    + onStockLiberado(evento)
+    - ejecutarPasoBorrador(saga)
+    - anularBorrador(saga)
+  }
+  class AprobarOrdenCompraHandler {
+    + execute(ordenId): ResultadoAprobacion
+  }
+  class GenerarOrdenReposicionHandler <<CU-02>> {
+    + execute(StockBajoMinimoEvent)
+  }
+  class CrearOrdenCompraHandler {
+    + execute(dto): OrdenDeCompra
+  }
+  interface ISagaPublisher <<port>> {
+    + publish(routingKey, payload)
+  }
+  interface IProveedorGateway <<port>> {
+    + solicitarReposicion(orden): string
+  }
 
-    class CrearOrdenCompraCommand {
-        +proveedorId: string
-        +detalles: Array<{ productoId: string, cantidad: number, costo: number }>
-    }
-
-    class CrearOrdenCompraHandler {
-        -ordenRepo: IOrdenCompraRepository
-        +execute(cmd: CrearOrdenCompraCommand): Promise<string>
-    }
+  SagaOrchestrator --> ISagaVentaRepository
+  SagaOrchestrator --> IOrdenCompraRepository
+  SagaOrchestrator --> ISagaPublisher
+  SagaOrchestrator ..> SagaVenta
+  SagaOrchestrator ..> OrdenDeCompra
+  AprobarOrdenCompraHandler --> IOrdenCompraRepository
+  AprobarOrdenCompraHandler --> IProveedorGateway
+  AprobarOrdenCompraHandler --> ISagaPublisher
+  GenerarOrdenReposicionHandler --> IIdempotenciaRepository
+  GenerarOrdenReposicionHandler --> IOrdenCompraRepository
+  CrearOrdenCompraHandler --> IOrdenCompraRepository
 }
 
-package "src/infrastructure" #90CAF9 {
-    class DynamoDBOrdenRepository {
-        -client: DynamoDBClient
-        +save(orden: OrdenDeCompra): Promise<void>
-        +findById(id: string): Promise<OrdenDeCompra | null>
-    }
+package "infrastructure" #FFF8E1 {
+  class DynamoDBSagaRepository
+  class DynamoDBOrdenRepository
+  class DynamoDBIdempotenciaRepository
+  class RabbitMQSagaConsumer {
+    prefetch(1), dead-letter
+  }
+  class RabbitMQSagaPublisher {
+    publisher confirms
+  }
+  class ProveedorConCircuitBreaker <<decorator>>
+  class CircuitBreaker {
+    - estado: CERRADO | ABIERTO | SEMIABIERTO
+    + ejecutar(llamada)
+    + instantanea()
+  }
+  class ProveedorSimuladoGateway
+  class HttpProveedorGateway
+  class OrdenRepositoryConFallos <<decorator · demo>>
+  class ComprasSubgraph <<GraphQL>>
 
-    class DynamoDBIdempotenciaRepository {
-        -client: DynamoDBClient
-        +verificarYRegistrar(clave: ClaveIdempotencia, json: string): Promise<boolean>
-        +obtenerRespuestaPrevia(clave: string): Promise<string | null>
-    }
-
-    class RabbitMQSagaPublisher {
-        -channel: Channel
-        +publishCompensacion(event: any): Promise<void>
-    }
+  DynamoDBSagaRepository ..|> ISagaVentaRepository
+  DynamoDBOrdenRepository ..|> IOrdenCompraRepository
+  DynamoDBIdempotenciaRepository ..|> IIdempotenciaRepository
+  OrdenRepositoryConFallos ..|> IOrdenCompraRepository
+  OrdenRepositoryConFallos o-- DynamoDBOrdenRepository
+  RabbitMQSagaPublisher ..|> ISagaPublisher
+  RabbitMQSagaConsumer --> SagaOrchestrator
+  RabbitMQSagaConsumer --> GenerarOrdenReposicionHandler
+  ProveedorConCircuitBreaker ..|> IProveedorGateway
+  ProveedorConCircuitBreaker o-- CircuitBreaker
+  ProveedorConCircuitBreaker o-- ProveedorSimuladoGateway
+  ProveedorSimuladoGateway ..|> IProveedorGateway
+  HttpProveedorGateway ..|> IProveedorGateway
+  ComprasSubgraph --> AprobarOrdenCompraHandler
+  ComprasSubgraph --> CrearOrdenCompraHandler
 }
-
-' Relaciones
-OrdenDeCompra "1" *-- "1..*" Cantidad
-SagaOrchestrator --> IOrdenCompraRepository
-SagaOrchestrator --> IIdempotenciaRepository
-CrearOrdenCompraHandler --> IOrdenCompraRepository
-DynamoDBOrdenRepository ..|> IOrdenCompraRepository
-DynamoDBIdempotenciaRepository ..|> IIdempotenciaRepository
 
 @enduml

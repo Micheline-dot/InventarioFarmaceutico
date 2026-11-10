@@ -1,65 +1,77 @@
 @startuml C4ContenedoresFarmacia
-!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/v2.8.0/C4_Container.puml
 
 LAYOUT_WITH_LEGEND()
 
-title Diagrama de Contenedores del Sistema de Farmacia (C4 Nivel 2)
+title Sistema Integral de Farmacia · Contenedores (C4 nivel 2)
+' Reglas: hacia abajo solo por el gateway; hacia los lados solo por RabbitMQ.
+' Ningún microservicio llama a otro ni lee la base de otro.
 
-Person(usuario, "Farmacéutico / Usuario", "Opera ventas y consulta almacén.")
+Person(cajero, "Cajero / Farmacéutico")
+Person(responsable, "Responsable de compras")
+System_Ext(proveedor, "Droguería (proveedor)")
+System_Ext(correo, "Servidor de correo")
 
-System_Boundary(c1, "Frontend y Clientes") {
-    Container(shell, "Web Shell Host", "React, Module Federation", "Contenedor principal SPA, autenticación, router global y gestión offline.")
-    Container(mf_ventas, "MF Ventas", "React Remote", "Punto de Venta (POS), carrito, IndexedDB para cola offline.")
-    Container(mf_inventario, "MF Inventario", "Angular Remote (Custom Element)", "Tablas de lotes, semáforo de vencimientos, altas y ajustes.")
-    Container(mobile_app, "App Móvil", "React Native, SQLite, TFLite", "Escaneo con cámara offline, inferencia local MobileNetV3 y ventas móviles.")
+System_Boundary(clientes, "Clientes") {
+  Container(shell, "Web Shell", "React 18 · Module Federation (host)", "Carga los remotos y el asistente por voz.")
+  Container(mf_ventas, "MF Ventas (POS)", "React (remoto)", "Búsqueda por nombre/lote, cuadrícula 5×5 con fotos, ticket, detalle de ventas, cola offline en IndexedDB con Circuit Breaker.")
+  Container(mf_inventario, "MF Inventario", "Angular 18 zoneless · Custom Element", "Lotes, vencimientos y stock.")
+  Container(mf_productos, "MF Adm. Productos", "React (remoto)", "Alta, edición y baja del catálogo.")
+  Container(movil, "App móvil", "Expo · SQLite · expo-camera", "Escaneo de código de barras offline y cola de ventas en SQLite.")
 }
 
-System_Boundary(c2, "API Gateway y Broker") {
-    Container(gateway, "API Gateway", "Apollo Router (Rust)", "Única puerta de entrada HTTP/GraphQL. Federa los tres subgrafos.")
-    ContainerDb(broker, "Broker de Eventos", "RabbitMQ", "Canal de eventos asíncronos, orquestación de sagas y compensaciones.")
+Container(gateway, "API Gateway", "Apollo Router · Federation v2", "Única entrada GraphQL; compone los tres subgrafos (Producto es entidad federada).")
+
+System_Boundary(servicios, "Microservicios") {
+  Container(inventario, "Inventario", "Spring Boot 3 · Java 21 · Hexagonal", "Productos, lotes, reservas FEFO. Participante de la saga. Outbox en tabla + relay.")
+  ContainerDb(postgres, "PostgreSQL", "farmacia_inventario", "Productos, lotes, reservas, outbox_events.")
+
+  Container(ventas, "Ventas (API)", "PHP 8.3 sin framework · graphql-php · Clean", "Registra ventas idempotentes. Participante de la saga.")
+  Container(ventas_worker, "Ventas (worker)", "PHP CLI · bin/worker.php", "Publica el outbox embebido y consume los comandos de la saga.")
+  ContainerDb(mongo, "MongoDB", "farmacia_ventas", "Venta con ítems, receta y outbox en el mismo documento.")
+
+  Container(compras, "Compras", "Node 20 · Express · TypeScript · DDD", "Orquestador de la saga, órdenes de compra (BORRADOR → APROBADA), idempotencia, Circuit Breaker del proveedor.")
+  ContainerDb(dynamo, "DynamoDB Local", "SagasVenta · OrdenesCompra · Idempotencia", "Estado de sagas, órdenes y claves con TTL.")
 }
 
-System_Boundary(c3, "Microservicios de Negocio") {
-    Container(svc_inventario, "Inventario", "Spring Boot (Java) · Hexagonal", "Gestión de productos, lotes, stock físico y reservas.")
-    ContainerDb(db_postgres, "Base de Datos Inventario", "PostgreSQL", "Almacena productos, lotes y reservas con consistencia ACID.")
+ContainerQueue(rabbit, "RabbitMQ", "exchange farmacia.events + DLX farmacia.dlx", "Comandos y eventos de la saga; dead-letter queue.")
 
-    Container(svc_ventas, "Ventas", "PHP 8.3 sin framework · graphql-php · Clean", "Gestión de ventas, tickets, comprobantes y recetas.")
-    ContainerDb(db_mongo, "Base de Datos Ventas", "MongoDB", "Documentos BSON cerrados de tickets y ventas.")
-
-    Container(svc_compras, "Compras & Saga Orchestrator", "Node.js · Express · TypeScript · DDD", "Órdenes de compra, orquestador de sagas y control de idempotencia.")
-    ContainerDb(db_dynamo, "Base de Datos Compras", "DynamoDB Local", "Almacena órdenes de compra y claves de idempotencia con TTL.")
+System_Boundary(ia, "IA y automatización") {
+  Container(mcp, "Servidor MCP + agente", "Node.js · MCP 2025-06-18", "10 herramientas sobre el gateway y models-service; agente por reglas o Claude.")
+  Container(modelos, "models-service", "Python · FastAPI", "Pronóstico Holt-Winters; conteo de cajas y reconocimiento few-shot por imagen.")
+  Container(n8n, "n8n", "Workflows", "Alertas de lotes por vencer y de stock crítico.")
 }
 
-System_Boundary(c4, "Servicios de IA y Automatización") {
-    Container(mcp_server, "Servidor MCP", "Node.js", "Expone herramientas del sistema al agente de Inteligencia Artificial.")
-    Container(models_service, "Servicio de Modelos", "Python / FastAPI", "Inferencia pesada de visión (YOLO) y modelo de demanda.")
-    Container(n8n_engine, "Motor de Automatización", "n8n", "Workflows programados de alertas y reportes.")
-}
+Rel(cajero, mf_ventas, "Vende", "HTTPS")
+Rel(cajero, movil, "Vende y escanea")
+Rel(responsable, shell, "Administra, aprueba, pide reportes", "HTTPS")
+Rel(shell, mf_ventas, "Carga", "Module Federation")
+Rel(shell, mf_inventario, "Carga (Web Component)", "Module Federation")
+Rel(shell, mf_productos, "Carga", "Module Federation")
 
-Rel(usuario, shell, "Interactúa vía navegador", "HTTPS")
-Rel(usuario, mobile_app, "Opera desde dispositivo móvil", "Táctil / Cámara")
+Rel(mf_ventas, gateway, "registrarVentaOffline, catálogo, ventas", "GraphQL")
+Rel(mf_inventario, gateway, "Lotes y stock", "GraphQL")
+Rel(mf_productos, gateway, "CRUD de productos", "GraphQL")
+Rel(movil, gateway, "Sincroniza la cola SQLite", "GraphQL")
+Rel(shell, mcp, "Consulta por voz/texto", "HTTP /agente/consulta")
 
-Rel(shell, mf_ventas, "Carga remoto", "Module Federation")
-Rel(shell, mf_inventario, "Carga remoto Web Component", "Module Federation")
+Rel(gateway, inventario, "Subgrafo", "GraphQL")
+Rel(gateway, ventas, "Subgrafo", "GraphQL")
+Rel(gateway, compras, "Subgrafo", "GraphQL")
 
-Rel(shell, gateway, "Consultas y mutaciones", "GraphQL / HTTPS")
-Rel(mobile_app, gateway, "Sincroniza transacciones", "GraphQL / HTTPS")
+Rel(inventario, postgres, "JPA, SELECT … FOR UPDATE")
+Rel(ventas, mongo, "Driver oficial")
+Rel(ventas_worker, mongo, "Lee outbox, aplica comandos")
+Rel(compras, dynamo, "AWS SDK v3")
 
-Rel(gateway, svc_inventario, "Subgrafo Inventario", "GraphQL / HTTP")
-Rel(gateway, svc_ventas, "Subgrafo Ventas", "GraphQL / HTTP")
-Rel(gateway, svc_compras, "Subgrafo Compras", "GraphQL / HTTP")
+Rel(ventas_worker, rabbit, "venta.iniciada / consume saga.*.venta", "AMQP")
+Rel(inventario, rabbit, "stock.* / consume saga.*", "AMQP")
+Rel(compras, rabbit, "Orquesta: saga.* / consume venta.iniciada, stock.*", "AMQP")
+Rel(compras, proveedor, "Órdenes aprobadas (Circuit Breaker + timeout)", "HTTPS")
 
-Rel(svc_inventario, db_postgres, "Lee y escribe", "JPA / JDBC")
-Rel(svc_ventas, db_mongo, "Persiste documentos", "MongoDB Driver")
-Rel(svc_compras, db_dynamo, "Lectura/escritura y TTL", "AWS SDK v3")
-
-Rel(svc_ventas, broker, "Publica VentaIniciadaEvent", "AMQP")
-Rel(svc_inventario, broker, "Publica StockBajoMinimoEvent / Reserva", "AMQP")
-Rel(svc_compras, broker, "Orquesta saga y emite compensaciones", "AMQP")
-Rel(broker, svc_inventario, "Consume compensaciones y rollback", "AMQP")
-
-Rel(mcp_server, gateway, "Ejecuta queries federadas", "GraphQL")
-Rel(n8n_engine, gateway, "Dispara chequeos periódicos", "GraphQL / Webhooks")
-Rel(svc_inventario, models_service, "Consulta predicción de demanda", "REST")
+Rel(mcp, gateway, "Consultas federadas", "GraphQL")
+Rel(mcp, modelos, "Pronóstico y visión", "REST")
+Rel(n8n, gateway, "Consultas programadas", "GraphQL")
+Rel(n8n, correo, "Alertas", "SMTP")
 
 @enduml
