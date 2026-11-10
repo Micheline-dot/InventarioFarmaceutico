@@ -4,6 +4,7 @@ namespace Tests\Support;
 
 use App\Domain\Entities\EventoDominio;
 use App\Domain\Entities\Venta;
+use App\Domain\Exceptions\VentaDuplicadaException;
 use App\Domain\Repositories\OutboxStoreInterface;
 use App\Domain\Repositories\VentaRepositoryInterface;
 
@@ -21,8 +22,14 @@ final class VentaRepositoryEnMemoria implements VentaRepositoryInterface, Outbox
 
     public int $escrituras = 0;
 
+    /** Simula el índice único de MongoDB sobre idempotency_key. */
     public function save(Venta $venta): void
     {
+        foreach ($this->ventas as $existente) {
+            if ($existente->getId() !== $venta->getId() && $existente->getIdempotencyKey() === $venta->getIdempotencyKey()) {
+                throw new VentaDuplicadaException($venta->getIdempotencyKey());
+            }
+        }
         $this->escrituras++;
         $this->ventas[$venta->getId()] = $venta;
         foreach ($venta->extraerEventos() as $evento) {

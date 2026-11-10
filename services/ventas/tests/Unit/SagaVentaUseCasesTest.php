@@ -66,6 +66,33 @@ final class SagaVentaUseCasesTest extends TestCase
     }
 
     #[Test]
+    public function dos_reintentos_en_carrera_reciben_la_venta_ganadora_en_vez_de_un_error(): void
+    {
+        // La primera petición ya escribió la venta, pero la segunda consultó
+        // antes de verla: simulamos ese instante ocultando la venta en la consulta.
+        $ganadora = $this->registrar->execute('idem-carrera', self::ITEMS, 5.0);
+
+        $repoCiego = new class($this->repo) implements \App\Domain\Repositories\VentaRepositoryInterface {
+            private int $consultas = 0;
+            public function __construct(private VentaRepositoryEnMemoria $real) {}
+            public function save(\App\Domain\Entities\Venta $v): void { $this->real->save($v); }
+            public function findById(string $id): ?\App\Domain\Entities\Venta { return $this->real->findById($id); }
+            public function findByIdempotencyKey(string $k): ?\App\Domain\Entities\Venta
+            {
+                return $this->consultas++ === 0 ? null : $this->real->findByIdempotencyKey($k);
+            }
+            public function findAll(): array { return $this->real->findAll(); }
+            public function findByDateRange(\DateTimeInterface $a, \DateTimeInterface $b): array { return []; }
+        };
+
+        $dto = (new RegistrarVentaOfflineUseCase($repoCiego, new VentaPresenter()))
+            ->execute('idem-carrera', self::ITEMS, 5.0);
+
+        $this->assertSame($ganadora->id, $dto->id);
+        $this->assertCount(1, $this->repo->ventas);
+    }
+
+    #[Test]
     public function el_relay_publica_venta_iniciada_con_el_eventId_como_messageId(): void
     {
         $dto = $this->registrar->execute('idem-1', self::ITEMS, 5.0);

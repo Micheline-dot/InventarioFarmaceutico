@@ -5,6 +5,7 @@ namespace App\UseCases;
 use App\Domain\Entities\ItemVenta;
 use App\Domain\Entities\RecetaMedica;
 use App\Domain\Entities\Venta;
+use App\Domain\Exceptions\VentaDuplicadaException;
 use App\Domain\Repositories\VentaRepositoryInterface;
 use App\Presenters\VentaDTO;
 use App\Presenters\VentaPresenter;
@@ -64,7 +65,14 @@ class RegistrarVentaOfflineUseCase
         );
 
         // Una sola escritura: el documento de la venta y su venta.iniciada en el outbox.
-        $this->ventaRepository->save($venta);
+        try {
+            $this->ventaRepository->save($venta);
+        } catch (VentaDuplicadaException $carrera) {
+            // Dos reintentos simultáneos pasaron la comprobación de arriba; el
+            // índice único dejó entrar solo a uno. Se responde con esa venta.
+            $ganadora = $this->ventaRepository->findByIdempotencyKey($idempotencyKey) ?? throw $carrera;
+            return $this->presenter->present($ganadora);
+        }
 
         return $this->presenter->present($venta);
     }

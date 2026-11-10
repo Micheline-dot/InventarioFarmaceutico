@@ -7,6 +7,7 @@ use App\Domain\Entities\EventoDominio;
 use App\Domain\Entities\ItemVenta;
 use App\Domain\Entities\RecetaMedica;
 use App\Domain\Entities\Venta;
+use App\Domain\Exceptions\VentaDuplicadaException;
 use App\Domain\Repositories\OutboxStoreInterface;
 use App\Domain\Repositories\VentaRepositoryInterface;
 use MongoDB\BSON\UTCDateTime;
@@ -52,7 +53,33 @@ class MongoVentaRepository implements VentaRepositoryInterface, OutboxStoreInter
             $update['$push'] = ['outbox' => ['$each' => $eventos]];
         }
 
-        $this->collection->updateOne(['id' => $venta->getId()], $update, ['upsert' => true]);
+        try {
+            $this->collection->updateOne(['id' => $venta->getId()], $update, ['upsert' => true]);
+        } catch (\MongoDB\Driver\Exception\ServerException $e) {
+            // 11000 = clave duplicada: el índice único de idempotency_key
+            // detectó que otra petición registró la misma venta en paralelo.
+            if (self::esClaveDuplicada($e)) {
+                throw new VentaDuplicadaException($venta->getIdempotencyKey(), $e);
+            }
+            throw $e;
+        }
+    }
+
+    private static function esClaveDuplicada(\MongoDB\Driver\Exception\ServerException $e): bool
+    {
+        if ($e->getCode() === 11000) {
+            return true;
+        }
+        // En un upsert el error llega como BulkWriteException y el código
+        // 11000 viaja dentro de los write errors, no en getCode().
+        if ($e instanceof \MongoDB\Driver\Exception\BulkWriteException) {
+            foreach ($e->getWriteResult()->getWriteErrors() as $error) {
+                if ($error->getCode() === 11000) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public function findById(string $id): ?Venta
