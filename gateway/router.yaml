@@ -1,28 +1,45 @@
+# Configuración de Apollo Router (API Gateway federado).
+#
+# Las URLs de los subgrafos NO se declaran aquí: viajan embebidas en las
+# directivas @join__graph del supergrafo compuesto (gateway/supergraph.graphql).
+# Para regenerarlo tras cambiar cualquier subgrafo:
+#
+#   npm run graphql:compose
+#
+# Si hiciera falta redirigir un subgrafo sin recomponer (por ejemplo para
+# apuntar a un servicio local), la clave correcta es override_subgraph_url.
+
 supergraph:
-  listen: "0.0.0.0:4000"
+  listen: 0.0.0.0:4000
   path: /graphql
   introspection: true
 
-  subgraphs:
-  inventario:
-    routing_url: http://service-inventario:8081/graphql
-  ventas:
-    routing_url: http://service-ventas:8082/graphql
-  compras:
-    routing_url: http://service-compras:3000/api/graphql
+# Endpoint que docker-compose usa para saber si el gateway está listo.
+health_check:
+  listen: 0.0.0.0:8088
+  path: /health
+  enabled: true
+
+sandbox:
+  enabled: true
+
+homepage:
+  enabled: false
 
 cors:
-  origins:
-    - "*"
+  # Los microfrontends corren en puertos distintos (3001, 3002, 3003, 4200),
+  # así que el navegador siempre hace peticiones cross-origin contra el gateway.
+  allow_any_origin: true
+  allow_credentials: false
   methods:
     - GET
     - POST
     - OPTIONS
-  allow_credentials: false
 
 telemetry:
   exporters:
     metrics:
-      prometheus:        
-        listen: "0.0.0.0:9090"
+      prometheus:
+        enabled: true
+        listen: 0.0.0.0:9090
         path: /metrics

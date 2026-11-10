@@ -1,3 +1,8 @@
+# Subgrafo Compras (Node/TypeScript · DynamoDB · DDD)
+#
+# Refleja lo que services/compras/src/infrastructure/graphql/ComprasSubgraph.ts
+# construye con buildSubgraphSchema. OrdenDeCompra sí es entidad federada:
+# el subgrafo implementa __resolveReference para ella.
 extend schema
   @link(url: "https://specs.apollo.dev/federation/v2.0",
         import: ["@key", "@shareable"])
@@ -19,18 +24,10 @@ type DetalleOrden {
   subtotal: Float!
 }
 
-type Proveedor @key(fields: "id") {
-  id: ID!
-  rut: String!
-  razonSocial: String!
-  tiempoEntregaDias: Int!
-}
-
 type Query {
   ordenesCompra: [OrdenDeCompra!]!
   ordenCompra(id: ID!): OrdenDeCompra
   ordenesRecientes(dias: Int): [OrdenDeCompra!]!
-  proveedores: [Proveedor!]!
 }
 
 input DetalleOrdenInput {
@@ -42,8 +39,8 @@ input DetalleOrdenInput {
 type Mutation {
   crearOrdenCompra(
     proveedorId: String!
+    proveedorNombre: String!
     detalles: [DetalleOrdenInput!]!
   ): OrdenDeCompra!
-  cancelarOrdenCompra(ordenId: ID!, motivo: String!): Boolean!
   verificarIdempotencia(clave: String!): Boolean!
 }

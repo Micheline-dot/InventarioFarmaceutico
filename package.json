@@ -4,6 +4,8 @@
   "description": "Sistema de Farmacia Distribuido - Microservicios, Microfrontends, Saga Orquestada e IA",
   "private": true,
   "scripts": {
+    "graphql:compose": "rover supergraph compose --config contracts/graphql/supergraph.yaml --output gateway/supergraph.graphql --elv2-license accept",
+    "graphql:check": "rover supergraph compose --config contracts/graphql/supergraph.yaml --elv2-license accept > /dev/null && echo Supergrafo compone correctamente",
     "test:spikes": "node scripts/run-all-spikes.js",
     "test:spike:1": "node scripts/spike-01-microfrontend-check.js",
     "test:spike:2": "node scripts/spike-02-graphql-federation-check.js",
@@ -16,9 +18,14 @@
     "test:idempotency": "node scripts/spike-04-idempotency-check.js",
     "test:adm-productos": "node scripts/test-adm-productos.js",
     "infra:up": "docker compose -f infra/docker-compose.yml up -d",
+    "infra:build": "docker compose -f infra/docker-compose.yml build",
     "infra:down": "docker compose -f infra/docker-compose.yml down",
+    "infra:reset": "docker compose -f infra/docker-compose.yml down -v",
     "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",
-    "run": "npm ci --only=production"
+    "infra:ps": "docker compose -f infra/docker-compose.yml ps"
+  },
+  "devDependencies": {
+    "@apollo/rover": "^0.27.0"
   },
   "keywords": [
     "farmacia",

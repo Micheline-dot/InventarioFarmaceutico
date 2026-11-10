@@ -5,23 +5,6 @@
       "name": "/"
     }
   ],
-  "users": [
-    {
-      "name": "guest",
-      "password_hash": "gNcf0aF7x2r4c1kM",
-      "hashing_algorithm": "rabbit_password_hashing_sha256",
-      "tags": ["administrator"]
-    }
-  ],
-  "permissions": [
-    {
-      "user": "guest",
-      "vhost": "/",
-      "configure": ".*",
-      "write": ".*",
-      "read": ".*"
-    }
-  ],
   "exchanges": [
     {
       "name": "farmacia.events",

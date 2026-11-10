@@ -75,7 +75,9 @@ public class InventarioApplicationService implements
 
     @Override
     public ReservaStock reservar(UUID productoId, UUID ventaId, int cantidad) {
-        Producto producto = productoRepo.findById(productoId)
+        // Bloqueo pesimista: dos ventas concurrentes del mismo producto deben
+        // serializarse aquí, o la segunda sobrescribiría el descuento de la primera.
+        Producto producto = productoRepo.findByIdForUpdate(productoId)
                 .orElseThrow(() -> new IllegalArgumentException("Producto no encontrado: " + productoId));
 
         if (!producto.tieneStockSuficiente(cantidad)) {

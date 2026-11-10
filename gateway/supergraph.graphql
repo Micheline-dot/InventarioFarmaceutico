@@ -1,50 +1,148 @@
 schema
   @link(url: "https://specs.apollo.dev/link/v1.0")
-  @link(url: "https://specs.apollo.dev/federation/v2.7", import: ["@key", "@shareable", "@override", "@inaccessible", "@provides", "@requires", "@tag"])
+  @link(url: "https://specs.apollo.dev/join/v0.3", for: EXECUTION)
 {
   query: Query
   mutation: Mutation
 }
 
-type Query {
-  # Subgrafo Inventario
-  productos: [Producto!]!
-  producto(id: ID!): Producto
-  productoPorCodigo(codigoBarras: String!): Producto
-  lotesPorVencer(dias: Int!): [Lote!]!
+directive @join__enumValue(graph: join__Graph!) repeatable on ENUM_VALUE
 
-  # Subgrafo Ventas
-  ventas: [Venta!]!
-  venta(id: ID!): Venta
-  reporteVentasSemanales(dias: Int): ReporteVentas!
+directive @join__field(graph: join__Graph, requires: join__FieldSet, provides: join__FieldSet, type: String, external: Boolean, override: String, usedOverridden: Boolean) repeatable on FIELD_DEFINITION | INPUT_FIELD_DEFINITION
 
-  # Subgrafo Compras
-  ordenesCompra: [OrdenDeCompra!]!
-  ordenCompra(id: ID!): OrdenDeCompra
-  ordenesRecientes(dias: Int): [OrdenDeCompra!]!
+directive @join__graph(name: String!, url: String!) on ENUM_VALUE
+
+directive @join__implements(graph: join__Graph!, interface: String!) repeatable on OBJECT | INTERFACE
+
+directive @join__type(graph: join__Graph!, key: join__FieldSet, extension: Boolean! = false, resolvable: Boolean! = true, isInterfaceObject: Boolean! = false) repeatable on OBJECT | INTERFACE | UNION | ENUM | INPUT_OBJECT | SCALAR
+
+directive @join__unionMember(graph: join__Graph!, member: String!) repeatable on UNION
+
+directive @link(url: String, as: String, for: link__Purpose, import: [link__Import]) repeatable on SCHEMA
+
+input ActualizarProductoInput
+  @join__type(graph: INVENTARIO)
+{
+  id: ID!
+  nombreComercial: String!
+  principioActivo: String!
+  concentracion: String!
+  stockMinimo: Int
+  requiereReceta: Boolean
 }
 
-type Mutation {
-  # Inventario
-  reservarStock(productoId: ID!, ventaId: String!, cantidad: Int!): ReservaStock!
-  liberarReserva(reservaId: ID!): Boolean!
-  actualizarStockDelta(productoId: ID!, delta: Int!): Producto!
-  crearProducto(input: CrearProductoInput!): Producto!
-  actualizarProducto(input: ActualizarProductoInput!): Producto!
-  eliminarProducto(id: ID!): Boolean!
-  registrarLote(input: RegistrarLoteInput!): Lote!
-
-  # Ventas
-  registrarVentaOffline(idempotencyKey: String!, items: [ItemVentaInput!]!, total: Float!, recetaUrl: String): Venta!
-  confirmarVenta(ventaId: ID!): Venta!
-  compensarVenta(ventaId: ID!, motivo: String!): Boolean!
-
-  # Compras
-  crearOrdenCompra(proveedorId: String!, proveedorNombre: String!, detalles: [DetalleOrdenInput!]!): OrdenDeCompra!
-  verificarIdempotencia(clave: String!): Boolean!
+input CrearProductoInput
+  @join__type(graph: INVENTARIO)
+{
+  codigoBarras: String!
+  nombreComercial: String!
+  principioActivo: String!
+  concentracion: String!
+  stockMinimo: Int
+  requiereReceta: Boolean
 }
 
-type Producto @key(fields: "id") {
+type DetalleOrden
+  @join__type(graph: COMPRAS)
+{
+  productoId: String!
+  cantidad: Int!
+  costoUnitario: Float!
+  subtotal: Float!
+}
+
+input DetalleOrdenInput
+  @join__type(graph: COMPRAS)
+{
+  productoId: String!
+  cantidad: Int!
+  costoUnitario: Float!
+}
+
+type ItemVenta
+  @join__type(graph: VENTAS)
+{
+  productoId: String!
+  descripcion: String!
+  cantidad: Int!
+  precioUnitario: Float!
+  subtotal: Float!
+}
+
+input ItemVentaInput
+  @join__type(graph: VENTAS)
+{
+  productoId: String!
+  descripcion: String!
+  cantidad: Int!
+  precioUnitario: Float!
+}
+
+scalar join__FieldSet
+
+enum join__Graph {
+  COMPRAS @join__graph(name: "compras", url: "http://service-compras:3000/api/graphql")
+  INVENTARIO @join__graph(name: "inventario", url: "http://service-inventario:8081/graphql")
+  VENTAS @join__graph(name: "ventas", url: "http://service-ventas:8082/graphql")
+}
+
+scalar link__Import
+
+enum link__Purpose {
+  """
+  `SECURITY` features provide metadata necessary to securely resolve fields.
+  """
+  SECURITY
+
+  """
+  `EXECUTION` features provide metadata necessary for operation execution.
+  """
+  EXECUTION
+}
+
+type Lote
+  @join__type(graph: INVENTARIO)
+{
+  id: ID!
+  numeroLote: String!
+  fechaVencimiento: String!
+  stockDisponible: Int!
+}
+
+type Mutation
+  @join__type(graph: COMPRAS)
+  @join__type(graph: INVENTARIO)
+  @join__type(graph: VENTAS)
+{
+  crearOrdenCompra(proveedorId: String!, proveedorNombre: String!, detalles: [DetalleOrdenInput!]!): OrdenDeCompra! @join__field(graph: COMPRAS)
+  verificarIdempotencia(clave: String!): Boolean! @join__field(graph: COMPRAS)
+  reservarStock(productoId: String!, ventaId: String!, cantidad: Int!): ReservaStock! @join__field(graph: INVENTARIO)
+  liberarReserva(reservaId: ID!): Boolean! @join__field(graph: INVENTARIO)
+  actualizarStockDelta(productoId: String!, delta: Int!): Producto! @join__field(graph: INVENTARIO)
+  crearProducto(input: CrearProductoInput!): Producto! @join__field(graph: INVENTARIO)
+  actualizarProducto(input: ActualizarProductoInput!): Producto! @join__field(graph: INVENTARIO)
+  eliminarProducto(id: ID!): Boolean! @join__field(graph: INVENTARIO)
+  registrarLote(input: RegistrarLoteInput!): Lote! @join__field(graph: INVENTARIO)
+  registrarVentaOffline(idempotencyKey: String!, items: [ItemVentaInput!]!, total: Float!, recetaUrl: String, medicoMatricula: String): Venta! @join__field(graph: VENTAS)
+  confirmarVenta(ventaId: ID!): Venta! @join__field(graph: VENTAS)
+  compensarVenta(ventaId: ID!, motivo: String!): Boolean! @join__field(graph: VENTAS)
+}
+
+type OrdenDeCompra
+  @join__type(graph: COMPRAS, key: "id")
+{
+  id: ID!
+  proveedorId: String!
+  proveedorNombre: String!
+  estado: String!
+  fechaEmision: String!
+  montoTotal: Float!
+  detalles: [DetalleOrden!]!
+}
+
+type Producto
+  @join__type(graph: INVENTARIO)
+{
   id: ID!
   codigoBarras: String!
   nombreComercial: String!
@@ -56,21 +154,60 @@ type Producto @key(fields: "id") {
   lotes: [Lote!]!
 }
 
-type Lote {
-  id: ID!
-  numeroLote: String!
-  fechaVencimiento: String!
-  stockDisponible: Int!
+type Query
+  @join__type(graph: COMPRAS)
+  @join__type(graph: INVENTARIO)
+  @join__type(graph: VENTAS)
+{
+  ordenesCompra: [OrdenDeCompra!]! @join__field(graph: COMPRAS)
+  ordenCompra(id: ID!): OrdenDeCompra @join__field(graph: COMPRAS)
+  ordenesRecientes(dias: Int): [OrdenDeCompra!]! @join__field(graph: COMPRAS)
+  productos: [Producto!]! @join__field(graph: INVENTARIO)
+  producto(id: ID!): Producto @join__field(graph: INVENTARIO)
+  productoPorCodigo(codigoBarras: String!): Producto @join__field(graph: INVENTARIO)
+  lotesPorVencer(dias: Int!): [Lote!]! @join__field(graph: INVENTARIO)
+  ventas: [Venta!]! @join__field(graph: VENTAS)
+  venta(id: ID!): Venta @join__field(graph: VENTAS)
+  reporteVentasSemanales(dias: Int): ReporteVentas! @join__field(graph: VENTAS)
 }
 
-type ReservaStock {
+type RecetaMedica
+  @join__type(graph: VENTAS)
+{
+  requerida: Boolean!
+  medicoMatricula: String
+  recetaUrl: String
+}
+
+input RegistrarLoteInput
+  @join__type(graph: INVENTARIO)
+{
+  productoId: ID!
+  numeroLote: String!
+  fechaVencimiento: String!
+  stockInicial: Int!
+}
+
+type ReporteVentas
+  @join__type(graph: VENTAS)
+{
+  totalRecaudado: Float!
+  cantidadTransacciones: Int!
+  productosMasVendidos: [ItemVenta!]!
+}
+
+type ReservaStock
+  @join__type(graph: INVENTARIO)
+{
   id: ID!
   ventaId: String!
   cantidad: Int!
   estado: String!
 }
 
-type Venta @key(fields: "id") {
+type Venta
+  @join__type(graph: VENTAS)
+{
   id: ID!
   idempotencyKey: String!
   numeroTicket: String!
@@ -78,73 +215,5 @@ type Venta @key(fields: "id") {
   estado: String!
   total: Float!
   items: [ItemVenta!]!
-}
-
-type ItemVenta {
-  productoId: String!
-  descripcion: String!
-  cantidad: Int!
-  precioUnitario: Float!
-  subtotal: Float!
-}
-
-input ItemVentaInput {
-  productoId: String!
-  descripcion: String!
-  cantidad: Int!
-  precioUnitario: Float!
-}
-
-type ReporteVentas {
-  totalRecaudado: Float!
-  cantidadTransacciones: Int!
-  productosMasVendidos: [ItemVenta!]!
-}
-
-type OrdenDeCompra @key(fields: "id") {
-  id: ID!
-  proveedorId: String!
-  proveedorNombre: String!
-  estado: String!
-  fechaEmision: String!
-  montoTotal: Float!
-  detalles: [DetalleOrden!]!
-}
-
-type DetalleOrden {
-  productoId: String!
-  cantidad: Int!
-  costoUnitario: Float!
-  subtotal: Float!
-}
-
-input DetalleOrdenInput {
-  productoId: String!
-  cantidad: Int!
-  costoUnitario: Float!
-}
-
-input CrearProductoInput {
-  codigoBarras: String!
-  nombreComercial: String!
-  principioActivo: String!
-  concentracion: String!
-  stockMinimo: Int
-  requiereReceta: Boolean
-}
-
-input ActualizarProductoInput {
-  id: ID!
-  nombreComercial: String!
-  principioActivo: String!
-  concentracion: String!
-  stockMinimo: Int
-  requiereReceta: Boolean
-}
-
-input RegistrarLoteInput {
-  productoId: ID!
-  numeroLote: String!
-  fechaVencimiento: String!
-  stockInicial: Int!
+  recetaMedica: RecetaMedica
 }

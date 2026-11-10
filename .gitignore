@@ -3,10 +3,26 @@ node_modules/
 vendor/
 target/
 .gradle/
-build/
 dist/
 .next/
-out/
+
+# Salidas de compilación de IDE y Gradle.
+#
+# IMPORTANTE: estos patrones van ANCLADOS con '/' inicial para que solo
+# coincidan en la raíz del repositorio. Sin anclar, 'out/' coincide con
+# cualquier directorio llamado 'out' a cualquier profundidad — e incluía
+# los paquetes de la arquitectura hexagonal:
+#
+#   domain/port/out/                    (puertos de salida)
+#   infrastructure/adapter/out/         (adaptadores de salida)
+#
+# Eso hacía que Git descartara en silencio el lado derecho del hexágono de
+# Inventario: el código compilaba en la máquina del autor y llegaba al
+# repositorio sin las clases que el servicio importa. Git no permite
+# re-incluir con '!' lo que está dentro de un directorio excluido, así que
+# la única solución es que el patrón no coincida.
+/out/
+/build/
 
 # Environment and logs
 .env
@@ -14,6 +30,10 @@ out/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# Cachés de herramientas de análisis
+.deptrac.cache
+.phpunit.result.cache
 
 # IDE and OS
 .idea/

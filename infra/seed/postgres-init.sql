@@ -62,5 +62,5 @@ INSERT INTO lotes (id, producto_id, numero_lote, fecha_vencimiento, stock_dispon
 ('f5eebc99-9c0b-4ef8-bb6d-6bb9bd380a66', 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'LT-AMX-2026-01', '2027-06-30', 20),
 ('a6eebc99-9c0b-4ef8-bb6d-6bb9bd380a77', 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11', 'LT-AMX-2025-09', '2026-11-15', 15), -- Próximo a vencer
 ('b7eebc99-9c0b-4ef8-bb6d-6bb9bd380a88', 'b1eebc99-9c0b-4ef8-bb6d-6bb9bd380a22', 'LT-IBU-2026-03', '2027-12-31', 50),
-('c8eebc99-9c0b-4ef8-bb6d-6bb9bd380a99', 'c2eebc99-9c0b-4ef8-bb6d-6bb9bd380b00', 'LT-PAR-2026-05', '2028-01-20', 80),
+('c8eebc99-9c0b-4ef8-bb6d-6bb9bd380a99', 'c2eebc99-9c0b-4ef8-bb6d-6bb9bd380a33', 'LT-PAR-2026-05', '2028-01-20', 80),
 ('d9eebc99-9c0b-4ef8-bb6d-6bb9bd380b11', 'e4eebc99-9c0b-4ef8-bb6d-6bb9bd380a55', 'LT-OME-2026-02', '2026-11-01', 8); -- Alerta de vencimiento y bajo stock

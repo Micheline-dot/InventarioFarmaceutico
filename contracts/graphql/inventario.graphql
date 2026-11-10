@@ -1,8 +1,17 @@
+# Subgrafo Inventario (Spring Boot · PostgreSQL · Hexagonal)
+#
+# Este archivo debe reflejar exactamente lo que el servicio sirve en runtime
+# (services/inventario/src/main/resources/graphql/schema.graphqls). Si divergen,
+# el supergrafo compuesto promete campos que ningún resolver puede satisfacer.
 extend schema
   @link(url: "https://specs.apollo.dev/federation/v2.0",
         import: ["@key", "@shareable"])
 
-type Producto @key(fields: "id") {
+# Producto no se declara entidad (@key) porque Inventario es el único subgrafo
+# que lo define y el servicio no expone resolver de referencias (_entities).
+# Para convertirlo en entidad federada haría falta añadir resolveEntityType en
+# FederationConfig junto con un data fetcher de _entities.
+type Producto {
   id: ID!
   codigoBarras: String!
   nombreComercial: String!
@@ -12,7 +21,6 @@ type Producto @key(fields: "id") {
   stockMinimo: Int!
   requiereReceta: Boolean!
   lotes: [Lote!]!
-  reservasActivas: [ReservaStock!]!
 }
 
 type Lote {
@@ -20,7 +28,6 @@ type Lote {
   numeroLote: String!
   fechaVencimiento: String!
   stockDisponible: Int!
-  estaVencido: Boolean!
 }
 
 type ReservaStock {
@@ -28,7 +35,6 @@ type ReservaStock {
   ventaId: String!
   cantidad: Int!
   estado: String!
-  fechaCreacion: String!
 }
 
 input CrearProductoInput {
@@ -64,9 +70,9 @@ type Query {
 }
 
 type Mutation {
-  reservarStock(productoId: ID!, ventaId: String!, cantidad: Int!): ReservaStock!
+  reservarStock(productoId: String!, ventaId: String!, cantidad: Int!): ReservaStock!
   liberarReserva(reservaId: ID!): Boolean!
-  actualizarStockDelta(productoId: ID!, delta: Int!): Producto!
+  actualizarStockDelta(productoId: String!, delta: Int!): Producto!
 
   # Módulo ADM de Producto
   crearProducto(input: CrearProductoInput!): Producto!

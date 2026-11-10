@@ -6,11 +6,12 @@
   "require": {
     "php": "^8.2",
     "mongodb/mongodb": "^1.17",
+    "webonyx/graphql-php": "^15.9",
     "php-amqplib/php-amqplib": "^3.6",
     "ramsey/uuid": "^4.7"
   },
   "require-dev": {
-    "qossmic/deptrac": "^1.0",
+    "deptrac/deptrac": "^2.0",
     "phpunit/phpunit": "^10.0"
   },
   "autoload": {
@@ -24,6 +25,6 @@
     }
   },
   "scripts": {
-    "check-architecture": "vendor/bin/deptrac analyze --config-file=deptrac.yaml"
+    "check-architecture": "deptrac analyze --config-file=deptrac.yaml"
   }
 }

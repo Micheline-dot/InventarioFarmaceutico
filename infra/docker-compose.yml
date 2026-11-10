@@ -58,12 +58,14 @@ services:
     environment:
       RABBITMQ_DEFAULT_USER: guest
       RABBITMQ_DEFAULT_PASS: guest
-      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: -rabbitmq_management load_definitions "/etc/rabbitmq/definitions.json"
     ports:
       - "5672:5672" # AMQP
       - "15672:15672" # Management Dashboard
     volumes:
+      # La topología declarativa se carga vía load_definitions en conf.d.
+      # El antiguo RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS no funcionaba en 3.13.
       - ./seed/rabbitmq-definitions.json:/etc/rabbitmq/definitions.json:ro
+      - ./seed/rabbitmq.conf:/etc/rabbitmq/conf.d/20-definitions.conf:ro
     healthcheck:
       test: [ "CMD", "rabbitmq-diagnostics", "check_running" ]
       interval: 10s
@@ -110,8 +112,14 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+    healthcheck:
+      test: [ "CMD-SHELL", "wget -q -O- http://localhost:8081/actuator/health || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
 
-  # Microservicio Ventas (Laravel · MongoDB · Clean)
+  # Microservicio Ventas (PHP · MongoDB · Clean)
   service-ventas:
     build:
       context: ../services/ventas
@@ -133,8 +141,14 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+    healthcheck:
+      test: [ "CMD-SHELL", "wget -q -O- http://localhost:8082/health || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
 
-  # Microservicio Compras & Orquestador Saga (Next.js · DynamoDB · DDD)
+  # Microservicio Compras & Orquestador Saga (Node/TypeScript · DynamoDB · DDD)
   service-compras:
     build:
       context: ../services/compras
@@ -155,6 +169,12 @@ services:
         condition: service_started
       rabbitmq:
         condition: service_healthy
+    healthcheck:
+      test: [ "CMD-SHELL", "wget -q -O- http://localhost:3000/health || exit 1" ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   # Servicio de Modelos de IA e Inferencia Pesada (FastAPI / Python)
   models-service:
@@ -190,10 +210,16 @@ services:
     restart: unless-stopped
     ports:
       - "4000:4000"
+      - "9090:9090" # Métricas Prometheus
     depends_on:
-      - service-inventario
-      - service-ventas
-      - service-compras
+      # Se espera a que los subgrafos respondan, no solo a que el contenedor
+      # exista: el router consulta los subgrafos al resolver cada query.
+      service-inventario:
+        condition: service_healthy
+      service-ventas:
+        condition: service_healthy
+      service-compras:
+        condition: service_healthy
 
 volumes:
   postgres_data:
