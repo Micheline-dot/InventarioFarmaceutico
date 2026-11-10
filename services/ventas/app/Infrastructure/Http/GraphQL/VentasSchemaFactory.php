@@ -16,7 +16,8 @@ use GraphQL\Utils\BuildSchema;
  *
  *  - El SDL *ejecutable* es el mismo texto sin el bloque `extend schema` —que
  *    graphql-php no necesita— más el tipo `_Service` exigido por la
- *    especificación de Federation. Sin `_service`, la composición falla con
+ *    especificación de Federation y la declaración de `@key`, que el SDL usa
+ *    para marcar Producto como referencia a una entidad de Inventario. Sin `_service`, la composición falla con
  *    "subgraph does not support federation".
  */
 class VentasSchemaFactory
@@ -60,6 +61,8 @@ class VentasSchemaFactory
         );
 
         $federacion = <<<'GRAPHQL'
+
+        directive @key(fields: String!, resolvable: Boolean = true) repeatable on OBJECT | INTERFACE
 
         type _Service {
           sdl: String

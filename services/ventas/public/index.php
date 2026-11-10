@@ -38,9 +38,9 @@ try {
     $presenter = new VentaPresenter();
 
     $controller = new VentasGraphQLController(
-        new RegistrarVentaOfflineUseCase($repo, $repo, $presenter),
+        new RegistrarVentaOfflineUseCase($repo, $presenter),
         new ConfirmarVentaUseCase($repo, $presenter),
-        new CompensarVentaUseCase($repo, $repo, $presenter),
+        new CompensarVentaUseCase($repo, $presenter),
         new ObtenerReporteVentasUseCase($repo),
         new ConsultarVentasUseCase($repo, $presenter)
     );

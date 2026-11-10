@@ -4,8 +4,8 @@
   "description": "Sistema de Farmacia Distribuido - Microservicios, Microfrontends, Saga Orquestada e IA",
   "private": true,
   "scripts": {
-    "graphql:compose": "rover supergraph compose --config contracts/graphql/supergraph.yaml --output gateway/supergraph.graphql --elv2-license accept",
-    "graphql:check": "rover supergraph compose --config contracts/graphql/supergraph.yaml --elv2-license accept > /dev/null && echo Supergrafo compone correctamente",
+    "graphql:compose": "node scripts/graphql-sync.js && rover supergraph compose --config contracts/graphql/supergraph.yaml --output gateway/supergraph.graphql --elv2-license accept",
+    "graphql:check": "node scripts/graphql-sync.js --check && rover supergraph compose --config contracts/graphql/supergraph.yaml --elv2-license accept > build-supergraph.tmp && node -e \"require('fs').unlinkSync('build-supergraph.tmp')\" && echo Supergrafo compone correctamente",
     "test:spikes": "node scripts/run-all-spikes.js",
     "test:spike:1": "node scripts/spike-01-microfrontend-check.js",
     "test:spike:2": "node scripts/spike-02-graphql-federation-check.js",
@@ -22,7 +22,8 @@
     "infra:down": "docker compose -f infra/docker-compose.yml down",
     "infra:reset": "docker compose -f infra/docker-compose.yml down -v",
     "infra:logs": "docker compose -f infra/docker-compose.yml logs -f",
-    "infra:ps": "docker compose -f infra/docker-compose.yml ps"
+    "infra:ps": "docker compose -f infra/docker-compose.yml ps",
+    "graphql:sync": "node scripts/graphql-sync.js"
   },
   "devDependencies": {
     "@apollo/rover": "^0.27.0"

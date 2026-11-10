@@ -3,18 +3,27 @@
 db = db.getSiblingDB('farmacia_ventas');
 
 db.createCollection('ventas');
-db.createCollection('outbox');
 
+// El outbox vive embebido en cada venta (campo `outbox`): así el cambio de
+// estado y su evento se escriben en una sola operación atómica (ADR-002).
+db.ventas.createIndex({ "id": 1 }, { unique: true });
 db.ventas.createIndex({ "idempotency_key": 1 }, { unique: true });
 db.ventas.createIndex({ "numero_ticket": 1 }, { unique: true });
 db.ventas.createIndex({ "fecha_emision": -1 });
+// El relay busca documentos con eventos sin publicar.
+db.ventas.createIndex({ "outbox.publicado": 1 });
+
+// Fechas relativas: el reporte semanal (CU-03) debe mostrar datos el día de la demo.
+const DIA = 24 * 60 * 60 * 1000;
+const haceDias = (n) => new Date(Date.now() - n * DIA);
 
 db.ventas.insertMany([
   {
     "_id": ObjectId("6716584f1a2b3c4d5e6f7a81"),
+    "id": "8d1f2a6e-6c1b-4b7e-9a51-3f0c2d4e5a01",
     "idempotency_key": "11111111-2222-3333-4444-555555555555",
     "numero_ticket": "TK-2026-00001",
-    "fecha_emision": new Date("2026-10-18T10:15:00Z"),
+    "fecha_emision": haceDias(3),
     "estado": "CONFIRMADA",
     "cliente": {
       "rut_dni": "15.982.341-K",
@@ -31,13 +40,14 @@ db.ventas.insertMany([
     ],
     "total": 5.00,
     "metodo_pago": "EFECTIVO",
-    "created_at": new Date("2026-10-18T10:15:00Z")
+    "outbox": []
   },
   {
     "_id": ObjectId("6716584f1a2b3c4d5e6f7a82"),
+    "id": "8d1f2a6e-6c1b-4b7e-9a51-3f0c2d4e5a02",
     "idempotency_key": "22222222-3333-4444-5555-666666666666",
     "numero_ticket": "TK-2026-00002",
-    "fecha_emision": new Date("2026-10-19T14:40:00Z"),
+    "fecha_emision": haceDias(1),
     "estado": "CONFIRMADA",
     "cliente": {
       "rut_dni": "18.432.190-2",
@@ -66,7 +76,7 @@ db.ventas.insertMany([
     },
     "total": 8.30,
     "metodo_pago": "TARJETA_DEBITO",
-    "created_at": new Date("2026-10-19T14:40:00Z")
+    "outbox": []
   }
 ]);
 

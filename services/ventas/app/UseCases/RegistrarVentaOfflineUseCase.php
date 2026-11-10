@@ -2,21 +2,26 @@
 
 namespace App\UseCases;
 
-use App\Domain\Entities\EstadoVenta;
 use App\Domain\Entities\ItemVenta;
 use App\Domain\Entities\RecetaMedica;
 use App\Domain\Entities\Venta;
-use App\Domain\Repositories\TransactionalOutboxInterface;
 use App\Domain\Repositories\VentaRepositoryInterface;
 use App\Presenters\VentaDTO;
 use App\Presenters\VentaPresenter;
 use Ramsey\Uuid\Uuid;
 
+/**
+ * CU-01: sincroniza una venta hecha offline y arranca la saga.
+ *
+ * Es idempotente por Idempotency-Key: el cliente offline reintenta hasta
+ * recibir respuesta, y un reintento debe devolver la venta ya registrada en
+ * lugar de cobrar dos veces. El índice único sobre idempotency_key en MongoDB
+ * protege además contra dos reintentos simultáneos.
+ */
 class RegistrarVentaOfflineUseCase
 {
     public function __construct(
         private readonly VentaRepositoryInterface $ventaRepository,
-        private readonly TransactionalOutboxInterface $outbox,
         private readonly VentaPresenter $presenter
     ) {}
 
@@ -27,65 +32,39 @@ class RegistrarVentaOfflineUseCase
         ?string $recetaUrl = null,
         ?string $medicoMatricula = null
     ): VentaDTO {
-        // Verificar si la venta ya fue registrada previamente (idempotencia)
+        if (trim($idempotencyKey) === '') {
+            throw new \InvalidArgumentException('La Idempotency-Key es obligatoria');
+        }
+
         $existente = $this->ventaRepository->findByIdempotencyKey($idempotencyKey);
         if ($existente !== null) {
             return $this->presenter->present($existente);
         }
 
-        $items = [];
-        foreach ($itemsRaw as $i) {
-            $items[] = new ItemVenta(
-                productoId: $i['productoId'],
-                descripcion: $i['descripcion'],
-                cantidad: (int)$i['cantidad'],
-                precioUnitario: (float)$i['precioUnitario']
-            );
-        }
+        $items = array_map(fn(array $i) => new ItemVenta(
+            productoId: $i['productoId'],
+            descripcion: $i['descripcion'],
+            cantidad: (int)$i['cantidad'],
+            precioUnitario: (float)$i['precioUnitario']
+        ), $itemsRaw);
 
-        $receta = null;
-        if ($recetaUrl !== null || $medicoMatricula !== null) {
-            $receta = new RecetaMedica(
-                requerida: true,
-                medicoMatricula: $medicoMatricula,
-                recetaUrl: $recetaUrl
-            );
-        }
+        $receta = ($recetaUrl !== null || $medicoMatricula !== null)
+            ? new RecetaMedica(requerida: true, medicoMatricula: $medicoMatricula, recetaUrl: $recetaUrl)
+            : null;
 
-        $ventaId = Uuid::uuid4()->toString();
-        $numeroTicket = 'TK-' . strtoupper(substr(Uuid::uuid4()->toString(), 0, 8));
-
-        $venta = new Venta(
-            id: $ventaId,
+        $venta = Venta::registrar(
+            id: Uuid::uuid4()->toString(),
             idempotencyKey: $idempotencyKey,
-            numeroTicket: $numeroTicket,
-            fechaEmision: new \DateTimeImmutable(),
-            estado: EstadoVenta::SINCRONIZANDO,
+            numeroTicket: 'TK-' . strtoupper(substr(Uuid::uuid4()->toString(), 0, 8)),
+            fecha: new \DateTimeImmutable(),
             items: $items,
-            recetaMedica: $receta,
-            totalForzado: $total
+            receta: $receta,
+            totalDeclarado: $total,
+            eventId: Uuid::uuid4()->toString()
         );
 
-        // Guardar documento cerrado en MongoDB
+        // Una sola escritura: el documento de la venta y su venta.iniciada en el outbox.
         $this->ventaRepository->save($venta);
-
-        // Transactional Outbox: registrar evento VentaIniciadaEvent para el broker RabbitMQ
-        $this->outbox->recordEvent(
-            eventType: 'VentaIniciadaEvent',
-            aggregateId: $ventaId,
-            payload: [
-                'eventId' => Uuid::uuid4()->toString(),
-                'timestamp' => (new \DateTimeImmutable())->format(\DateTimeInterface::ATOM),
-                'ventaId' => $ventaId,
-                'idempotencyKey' => $idempotencyKey,
-                'total' => $venta->getTotal(),
-                'items' => array_map(fn($it) => [
-                    'productoId' => $it->getProductoId(),
-                    'cantidad' => $it->getCantidad(),
-                    'precioUnitario' => $it->getPrecioUnitario()
-                ], $items)
-            ]
-        );
 
         return $this->presenter->present($venta);
     }

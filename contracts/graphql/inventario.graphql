@@ -1,17 +1,16 @@
 # Subgrafo Inventario (Spring Boot · PostgreSQL · Hexagonal)
 #
-# Este archivo debe reflejar exactamente lo que el servicio sirve en runtime
-# (services/inventario/src/main/resources/graphql/schema.graphqls). Si divergen,
-# el supergrafo compuesto promete campos que ningún resolver puede satisfacer.
+# Fuente de verdad del subgrafo: `npm run graphql:compose` copia este archivo a
+# contracts/graphql/inventario.graphql antes de componer el supergrafo, y
+# `npm run graphql:check` falla si ambos divergen.
 extend schema
   @link(url: "https://specs.apollo.dev/federation/v2.0",
         import: ["@key", "@shareable"])
 
-# Producto no se declara entidad (@key) porque Inventario es el único subgrafo
-# que lo define y el servicio no expone resolver de referencias (_entities).
-# Para convertirlo en entidad federada haría falta añadir resolveEntityType en
-# FederationConfig junto con un data fetcher de _entities.
-type Producto {
+# Producto es entidad federada: otro subgrafo puede referenciarlo por id
+# (p. ej. ItemVenta.producto o DetalleOrden.producto) y el gateway resuelve el
+# resto de campos aquí mediante _entities (ver FederationConfig).
+type Producto @key(fields: "id") {
   id: ID!
   codigoBarras: String!
   nombreComercial: String!
@@ -20,6 +19,7 @@ type Producto {
   stockTotal: Int!
   stockMinimo: Int!
   requiereReceta: Boolean!
+  bajoStockMinimo: Boolean!
   lotes: [Lote!]!
 }
 
@@ -33,6 +33,8 @@ type Lote {
 type ReservaStock {
   id: ID!
   ventaId: String!
+  productoId: String!
+  loteId: String!
   cantidad: Int!
   estado: String!
 }
@@ -66,12 +68,18 @@ type Query {
   productos: [Producto!]!
   producto(id: ID!): Producto
   productoPorCodigo(codigoBarras: String!): Producto
+  productosBajoStockMinimo: [Producto!]!
   lotesPorVencer(dias: Int!): [Lote!]!
+  reservasPorVenta(ventaId: ID!): [ReservaStock!]!
 }
 
 type Mutation {
+  # Diagnóstico: reserva directa de una línea, fuera de la saga.
   reservarStock(productoId: String!, ventaId: String!, cantidad: Int!): ReservaStock!
+  # Libera una reserva concreta por su id.
   liberarReserva(reservaId: ID!): Boolean!
+  # Libera todas las reservas pendientes de una venta (compensación manual).
+  liberarReservasDeVenta(ventaId: ID!): Int!
   actualizarStockDelta(productoId: String!, delta: Int!): Producto!
 
   # Módulo ADM de Producto

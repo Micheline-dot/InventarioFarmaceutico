@@ -38,6 +38,7 @@ yarn-error.log*
 # Cachés de herramientas de análisis
 .deptrac.cache
 .phpunit.result.cache
+.phpunit.cache/
 
 # IDE and OS
 .idea/

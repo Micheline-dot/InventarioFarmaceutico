@@ -46,6 +46,7 @@ type DetalleOrden
   @join__type(graph: COMPRAS)
 {
   productoId: String!
+  producto: Producto!
   cantidad: Int!
   costoUnitario: Float!
   subtotal: Float!
@@ -59,10 +60,19 @@ input DetalleOrdenInput
   costoUnitario: Float!
 }
 
+type ItemSaga
+  @join__type(graph: COMPRAS)
+{
+  productoId: String!
+  producto: Producto!
+  cantidad: Int!
+}
+
 type ItemVenta
   @join__type(graph: VENTAS)
 {
   productoId: String!
+  producto: Producto!
   descripcion: String!
   cantidad: Int!
   precioUnitario: Float!
@@ -118,6 +128,7 @@ type Mutation
   verificarIdempotencia(clave: String!): Boolean! @join__field(graph: COMPRAS)
   reservarStock(productoId: String!, ventaId: String!, cantidad: Int!): ReservaStock! @join__field(graph: INVENTARIO)
   liberarReserva(reservaId: ID!): Boolean! @join__field(graph: INVENTARIO)
+  liberarReservasDeVenta(ventaId: ID!): Int! @join__field(graph: INVENTARIO)
   actualizarStockDelta(productoId: String!, delta: Int!): Producto! @join__field(graph: INVENTARIO)
   crearProducto(input: CrearProductoInput!): Producto! @join__field(graph: INVENTARIO)
   actualizarProducto(input: ActualizarProductoInput!): Producto! @join__field(graph: INVENTARIO)
@@ -137,21 +148,34 @@ type OrdenDeCompra
   estado: String!
   fechaEmision: String!
   montoTotal: Float!
+  motivoCancelacion: String
   detalles: [DetalleOrden!]!
 }
 
+type PasoSaga
+  @join__type(graph: COMPRAS)
+{
+  paso: String!
+  resultado: String!
+  detalle: String!
+  fecha: String!
+}
+
 type Producto
-  @join__type(graph: INVENTARIO)
+  @join__type(graph: COMPRAS, key: "id", resolvable: false)
+  @join__type(graph: INVENTARIO, key: "id")
+  @join__type(graph: VENTAS, key: "id", resolvable: false)
 {
   id: ID!
-  codigoBarras: String!
-  nombreComercial: String!
-  principioActivo: String!
-  concentracion: String!
-  stockTotal: Int!
-  stockMinimo: Int!
-  requiereReceta: Boolean!
-  lotes: [Lote!]!
+  codigoBarras: String! @join__field(graph: INVENTARIO)
+  nombreComercial: String! @join__field(graph: INVENTARIO)
+  principioActivo: String! @join__field(graph: INVENTARIO)
+  concentracion: String! @join__field(graph: INVENTARIO)
+  stockTotal: Int! @join__field(graph: INVENTARIO)
+  stockMinimo: Int! @join__field(graph: INVENTARIO)
+  requiereReceta: Boolean! @join__field(graph: INVENTARIO)
+  bajoStockMinimo: Boolean! @join__field(graph: INVENTARIO)
+  lotes: [Lote!]! @join__field(graph: INVENTARIO)
 }
 
 type Query
@@ -162,10 +186,14 @@ type Query
   ordenesCompra: [OrdenDeCompra!]! @join__field(graph: COMPRAS)
   ordenCompra(id: ID!): OrdenDeCompra @join__field(graph: COMPRAS)
   ordenesRecientes(dias: Int): [OrdenDeCompra!]! @join__field(graph: COMPRAS)
+  sagaVenta(ventaId: ID!): SagaVenta @join__field(graph: COMPRAS)
+  sagasVenta(limite: Int): [SagaVenta!]! @join__field(graph: COMPRAS)
   productos: [Producto!]! @join__field(graph: INVENTARIO)
   producto(id: ID!): Producto @join__field(graph: INVENTARIO)
   productoPorCodigo(codigoBarras: String!): Producto @join__field(graph: INVENTARIO)
+  productosBajoStockMinimo: [Producto!]! @join__field(graph: INVENTARIO)
   lotesPorVencer(dias: Int!): [Lote!]! @join__field(graph: INVENTARIO)
+  reservasPorVenta(ventaId: ID!): [ReservaStock!]! @join__field(graph: INVENTARIO)
   ventas: [Venta!]! @join__field(graph: VENTAS)
   venta(id: ID!): Venta @join__field(graph: VENTAS)
   reporteVentasSemanales(dias: Int): ReporteVentas! @join__field(graph: VENTAS)
@@ -201,8 +229,23 @@ type ReservaStock
 {
   id: ID!
   ventaId: String!
+  productoId: String!
+  loteId: String!
   cantidad: Int!
   estado: String!
+}
+
+type SagaVenta
+  @join__type(graph: COMPRAS)
+{
+  ventaId: ID!
+  estado: String!
+  motivo: String
+  ordenReposicion: OrdenDeCompra
+  items: [ItemSaga!]!
+  historial: [PasoSaga!]!
+  creadaEn: String!
+  actualizadaEn: String!
 }
 
 type Venta
@@ -213,6 +256,7 @@ type Venta
   numeroTicket: String!
   fechaEmision: String!
   estado: String!
+  motivo: String
   total: Float!
   items: [ItemVenta!]!
   recetaMedica: RecetaMedica

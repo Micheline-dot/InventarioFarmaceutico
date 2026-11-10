@@ -3,18 +3,30 @@
 namespace App\Infrastructure\Persistence\Mongo;
 
 use App\Domain\Entities\EstadoVenta;
+use App\Domain\Entities\EventoDominio;
 use App\Domain\Entities\ItemVenta;
 use App\Domain\Entities\RecetaMedica;
 use App\Domain\Entities\Venta;
-use App\Domain\Repositories\TransactionalOutboxInterface;
+use App\Domain\Repositories\OutboxStoreInterface;
 use App\Domain\Repositories\VentaRepositoryInterface;
+use MongoDB\BSON\UTCDateTime;
 use MongoDB\Client;
 use MongoDB\Collection;
 
-class MongoVentaRepository implements VentaRepositoryInterface, TransactionalOutboxInterface
+/**
+ * Persistencia de ventas en MongoDB con Transactional Outbox embebido.
+ *
+ * Los eventos pendientes se guardan en el array `outbox` del propio documento
+ * de la venta, en el mismo updateOne que cambia su estado. MongoDB garantiza
+ * atomicidad por documento, así que no puede quedar una venta CONFIRMADA sin
+ * su evento, ni un evento de una venta que no se guardó.
+ *
+ * La versión anterior escribía el evento en una colección `outbox` aparte, en
+ * una segunda operación: si el proceso caía entre ambas, el evento se perdía.
+ */
+class MongoVentaRepository implements VentaRepositoryInterface, OutboxStoreInterface
 {
     private Collection $collection;
-    private Collection $outboxCollection;
 
     public function __construct(?Client $client = null, ?string $dbName = null)
     {
@@ -22,46 +34,25 @@ class MongoVentaRepository implements VentaRepositoryInterface, TransactionalOut
         $db = $dbName ?: (getenv('MONGO_DATABASE') ?: 'farmacia_ventas');
         $c = $client ?: new Client($mongoUri);
         $this->collection = $c->selectDatabase($db)->selectCollection('ventas');
-        $this->outboxCollection = $c->selectDatabase($db)->selectCollection('outbox');
     }
 
     public function save(Venta $venta): void
     {
-        $itemsData = array_map(function (ItemVenta $it) {
-            return [
-                'producto_id' => $it->getProductoId(),
-                'descripcion' => $it->getDescripcion(),
-                'cantidad' => $it->getCantidad(),
-                'precio_unitario' => $it->getPrecioUnitario(),
-                'subtotal' => $it->getSubtotal()
-            ];
-        }, $venta->getItems());
+        $update = ['$set' => $this->aDocumento($venta)];
 
-        $recetaData = null;
-        if ($venta->getRecetaMedica() !== null) {
-            $recetaData = [
-                'requerida' => $venta->getRecetaMedica()->isRequerida(),
-                'medico_matricula' => $venta->getRecetaMedica()->getMedicoMatricula(),
-                'receta_url' => $venta->getRecetaMedica()->getRecetaUrl()
-            ];
+        $eventos = array_map(fn(EventoDominio $e) => [
+            'event_id' => $e->eventId,
+            'routing_key' => $e->routingKey,
+            'cuerpo' => $e->cuerpo(),
+            'publicado' => false,
+            'creado_en' => new UTCDateTime($e->ocurridoEn->getTimestamp() * 1000),
+        ], $venta->extraerEventos());
+
+        if ($eventos !== []) {
+            $update['$push'] = ['outbox' => ['$each' => $eventos]];
         }
 
-        $doc = [
-            'id' => $venta->getId(),
-            'idempotency_key' => $venta->getIdempotencyKey(),
-            'numero_ticket' => $venta->getNumeroTicket(),
-            'fecha_emision' => new \MongoDB\BSON\UTCDateTime($venta->getFechaEmision()->getTimestamp() * 1000),
-            'estado' => $venta->getEstado()->value,
-            'total' => $venta->getTotal(),
-            'items' => $itemsData,
-            'receta_medica' => $recetaData
-        ];
-
-        $this->collection->updateOne(
-            ['id' => $venta->getId()],
-            ['$set' => $doc],
-            ['upsert' => true]
-        );
+        $this->collection->updateOne(['id' => $venta->getId()], $update, ['upsert' => true]);
     }
 
     public function findById(string $id): ?Venta
@@ -78,58 +69,97 @@ class MongoVentaRepository implements VentaRepositoryInterface, TransactionalOut
 
     public function findAll(): array
     {
-        $cursor = $this->collection->find([], ['sort' => ['fecha_emision' => -1]]);
-        $result = [];
-        foreach ($cursor as $doc) {
-            $result[] = $this->mapToDomain($doc);
-        }
-        return $result;
+        $cursor = $this->collection->find([], ['sort' => ['fecha_emision' => -1], 'projection' => ['outbox' => 0]]);
+        return array_map(fn($d) => $this->mapToDomain($d), iterator_to_array($cursor, false));
     }
 
     public function findByDateRange(\DateTimeInterface $from, \DateTimeInterface $to): array
     {
         $cursor = $this->collection->find([
             'fecha_emision' => [
-                '$gte' => new \MongoDB\BSON\UTCDateTime($from->getTimestamp() * 1000),
-                '$lte' => new \MongoDB\BSON\UTCDateTime($to->getTimestamp() * 1000)
-            ]
-        ]);
-        $result = [];
-        foreach ($cursor as $doc) {
-            $result[] = $this->mapToDomain($doc);
-        }
-        return $result;
+                '$gte' => new UTCDateTime($from->getTimestamp() * 1000),
+                '$lte' => new UTCDateTime($to->getTimestamp() * 1000),
+            ],
+        ], ['projection' => ['outbox' => 0]]);
+        return array_map(fn($d) => $this->mapToDomain($d), iterator_to_array($cursor, false));
     }
 
-    public function recordEvent(string $eventType, string $aggregateId, array $payload): void
+    // --- OutboxStoreInterface ---
+
+    public function pendientes(int $limite): array
     {
-        $this->outboxCollection->insertOne([
-            'event_type' => $eventType,
-            'aggregate_id' => $aggregateId,
-            'payload' => $payload,
-            'published' => false,
-            'created_at' => new \MongoDB\BSON\UTCDateTime()
+        $cursor = $this->collection->aggregate([
+            ['$match' => ['outbox.publicado' => false]],
+            ['$unwind' => '$outbox'],
+            ['$match' => ['outbox.publicado' => false]],
+            ['$sort' => ['outbox.creado_en' => 1]],
+            ['$limit' => $limite],
+            ['$project' => ['_id' => 0, 'id' => 1, 'outbox' => 1]],
         ]);
+
+        $resultado = [];
+        foreach ($cursor as $fila) {
+            $evento = (array)$fila['outbox'];
+            $resultado[] = [
+                'ventaId' => $fila['id'],
+                'eventId' => $evento['event_id'],
+                'routingKey' => $evento['routing_key'],
+                'cuerpo' => $this->aArray($evento['cuerpo']),
+            ];
+        }
+        return $resultado;
+    }
+
+    public function marcarPublicado(string $ventaId, string $eventId): void
+    {
+        $this->collection->updateOne(
+            ['id' => $ventaId, 'outbox.event_id' => $eventId],
+            ['$set' => ['outbox.$.publicado' => true, 'outbox.$.publicado_en' => new UTCDateTime()]]
+        );
+    }
+
+    private function aDocumento(Venta $venta): array
+    {
+        $receta = $venta->getRecetaMedica();
+        return [
+            'id' => $venta->getId(),
+            'idempotency_key' => $venta->getIdempotencyKey(),
+            'numero_ticket' => $venta->getNumeroTicket(),
+            'fecha_emision' => new UTCDateTime($venta->getFechaEmision()->getTimestamp() * 1000),
+            'estado' => $venta->getEstado()->value,
+            'motivo' => $venta->getMotivo(),
+            'total' => $venta->getTotal(),
+            'items' => array_map(fn(ItemVenta $it) => [
+                'producto_id' => $it->getProductoId(),
+                'descripcion' => $it->getDescripcion(),
+                'cantidad' => $it->getCantidad(),
+                'precio_unitario' => $it->getPrecioUnitario(),
+                'subtotal' => $it->getSubtotal(),
+            ], $venta->getItems()),
+            'receta_medica' => $receta === null ? null : [
+                'requerida' => $receta->isRequerida(),
+                'medico_matricula' => $receta->getMedicoMatricula(),
+                'receta_url' => $receta->getRecetaUrl(),
+            ],
+        ];
     }
 
     private function mapToDomain(object|array $doc): Venta
     {
         $doc = (array)$doc;
         $items = [];
-        if (isset($doc['items'])) {
-            foreach ($doc['items'] as $it) {
-                $it = (array)$it;
-                $items[] = new ItemVenta(
-                    productoId: $it['producto_id'],
-                    descripcion: $it['descripcion'],
-                    cantidad: (int)$it['cantidad'],
-                    precioUnitario: (float)$it['precio_unitario']
-                );
-            }
+        foreach ($doc['items'] ?? [] as $it) {
+            $it = (array)$it;
+            $items[] = new ItemVenta(
+                productoId: $it['producto_id'],
+                descripcion: $it['descripcion'],
+                cantidad: (int)$it['cantidad'],
+                precioUnitario: (float)$it['precio_unitario']
+            );
         }
 
         $receta = null;
-        if (isset($doc['receta_medica']) && $doc['receta_medica']) {
+        if (!empty($doc['receta_medica'])) {
             $rm = (array)$doc['receta_medica'];
             $receta = new RecetaMedica(
                 requerida: $rm['requerida'] ?? false,
@@ -138,7 +168,7 @@ class MongoVentaRepository implements VentaRepositoryInterface, TransactionalOut
             );
         }
 
-        $fecha = isset($doc['fecha_emision']) && $doc['fecha_emision'] instanceof \MongoDB\BSON\UTCDateTime
+        $fecha = ($doc['fecha_emision'] ?? null) instanceof UTCDateTime
             ? $doc['fecha_emision']->toDateTime()
             : new \DateTime();
 
@@ -150,7 +180,17 @@ class MongoVentaRepository implements VentaRepositoryInterface, TransactionalOut
             estado: EstadoVenta::from($doc['estado'] ?? 'CONFIRMADA'),
             items: $items,
             recetaMedica: $receta,
-            totalForzado: (float)($doc['total'] ?? 0.0)
+            totalForzado: (float)($doc['total'] ?? 0.0),
+            motivo: $doc['motivo'] ?? null
         );
+    }
+
+    /** Convierte BSONDocument/BSONArray anidados en arrays PHP nativos. */
+    private function aArray(mixed $valor): mixed
+    {
+        if (is_object($valor) && method_exists($valor, 'getArrayCopy')) {
+            $valor = $valor->getArrayCopy();
+        }
+        return is_array($valor) ? array_map(fn($v) => $this->aArray($v), $valor) : $valor;
     }
 }

@@ -1,9 +1,12 @@
-# Subgrafo Ventas (PHP · MongoDB · Clean Architecture)
-# Copia del SDL que el servicio publica en _service { sdl }:
-# services/ventas/app/Infrastructure/Http/GraphQL/schema/ventas.graphql
 extend schema
   @link(url: "https://specs.apollo.dev/federation/v2.0",
         import: ["@key", "@shareable"])
+
+# Referencia a la entidad de Inventario: Ventas solo guarda el id del producto
+# y el gateway completa nombre, stock, lotes... consultando a Inventario.
+type Producto @key(fields: "id", resolvable: false) {
+  id: ID!
+}
 
 # Venta no se declara entidad (@key) porque ningún otro subgrafo la referencia,
 # y declararla obligaría a implementar el resolver _entities de la especificación.
@@ -12,7 +15,10 @@ type Venta {
   idempotencyKey: String!
   numeroTicket: String!
   fechaEmision: String!
+  # SINCRONIZANDO | CONFIRMADA | COMPENSADA | RECHAZADA
   estado: String!
+  # Por qué se compensó o rechazó (null si está confirmada o en curso).
+  motivo: String
   total: Float!
   items: [ItemVenta!]!
   recetaMedica: RecetaMedica
@@ -20,6 +26,7 @@ type Venta {
 
 type ItemVenta {
   productoId: String!
+  producto: Producto!
   descripcion: String!
   cantidad: Int!
   precioUnitario: Float!

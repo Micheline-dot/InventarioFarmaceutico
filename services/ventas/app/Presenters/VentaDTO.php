@@ -12,7 +12,8 @@ class VentaDTO
         public readonly string $estado,
         public readonly float $total,
         public readonly array $items,
-        public readonly ?array $recetaMedica = null
+        public readonly ?array $recetaMedica = null,
+        public readonly ?string $motivo = null
     ) {}
 
     public function toArray(): array
@@ -25,7 +26,8 @@ class VentaDTO
             'estado' => $this->estado,
             'total' => $this->total,
             'items' => $this->items,
-            'recetaMedica' => $this->recetaMedica
+            'recetaMedica' => $this->recetaMedica,
+            'motivo' => $this->motivo
         ];
     }
 }

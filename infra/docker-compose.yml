@@ -148,6 +148,28 @@ services:
       retries: 10
       start_period: 15s
 
+  # Worker de Ventas: drena el outbox hacia RabbitMQ (venta.iniciada, …) y
+  # consume los comandos de la saga (confirmar / compensar / rechazar venta).
+  # Misma imagen que service-ventas, otro proceso.
+  service-ventas-worker:
+    build:
+      context: ../services/ventas
+      dockerfile: Dockerfile
+    container_name: farma-service-ventas-worker
+    restart: unless-stopped
+    command: [ "php", "bin/worker.php" ]
+    environment:
+      MONGO_HOST: mongo
+      MONGO_PORT: 27017
+      MONGO_DATABASE: farmacia_ventas
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+    depends_on:
+      mongo:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
   # Microservicio Compras & Orquestador Saga (Node/TypeScript · DynamoDB · DDD)
   service-compras:
     build:
@@ -162,6 +184,9 @@ services:
       AWS_ACCESS_KEY_ID: dummyKeyId
       AWS_SECRET_ACCESS_KEY: dummySecretKey
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      # Habilita PUT /admin/fallos/proveedor para demostrar la compensación de
+      # la saga (SPIKE-03). En un despliegue real se deja en false.
+      FAULT_INJECTION_ENABLED: "true"
     ports:
       - "3000:3000"
     depends_on:

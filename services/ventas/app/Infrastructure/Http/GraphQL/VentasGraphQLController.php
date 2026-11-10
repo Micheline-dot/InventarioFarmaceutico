@@ -46,6 +46,21 @@ class VentasGraphQLController
         // Se exponen los mensajes de error porque este subgrafo solo es
         // alcanzable desde el gateway en la red interna de Docker; sin ellos,
         // depurar una composición fallida es a ciegas.
+        // Las violaciones de reglas de negocio (total que no cuadra, transición
+        // inválida, venta inexistente) se devuelven con su mensaje real: el
+        // cajero necesita saber por qué se rechazó el ticket. Los fallos
+        // técnicos siguen saliendo como "Internal server error".
+        $resultado->setErrorFormatter(static function (\GraphQL\Error\Error $error): array {
+            $formateado = \GraphQL\Error\FormattedError::createFromException($error);
+            $causa = $error->getPrevious();
+            if ($causa instanceof \InvalidArgumentException
+                || $causa instanceof \DomainException
+                || $causa instanceof \App\Domain\Exceptions\VentaNoEncontradaException) {
+                $formateado['message'] = $causa->getMessage();
+            }
+            return $formateado;
+        });
+
         return $resultado->toArray(\GraphQL\Error\DebugFlag::INCLUDE_DEBUG_MESSAGE);
     }
 
@@ -61,34 +76,50 @@ class VentasGraphQLController
 
             // --- Query ---
             'ventas' => fn() => array_map(
-                fn($dto) => $dto->toArray(),
+                fn($dto) => self::aGraphQL($dto->toArray()),
                 $this->consultarUC->listarTodas()
             ),
 
             'venta' => function ($root, array $args) {
                 $dto = $this->consultarUC->obtenerPorId($args['id']);
-                return $dto?->toArray();
+                return $dto ? self::aGraphQL($dto->toArray()) : null;
             },
 
-            'reporteVentasSemanales' => fn($root, array $args) =>
-                $this->reporteUC->execute((int)($args['dias'] ?? 7))->toArray(),
+            'reporteVentasSemanales' => function ($root, array $args) {
+                $reporte = $this->reporteUC->execute((int)($args['dias'] ?? 7))->toArray();
+                $reporte['productosMasVendidos'] = array_map(self::conReferenciaProducto(...), $reporte['productosMasVendidos']);
+                return $reporte;
+            },
 
             // --- Mutation ---
-            'registrarVentaOffline' => fn($root, array $args) => $this->registrarUC->execute(
+            'registrarVentaOffline' => fn($root, array $args) => self::aGraphQL($this->registrarUC->execute(
                 idempotencyKey: $args['idempotencyKey'],
                 itemsRaw: $args['items'],
                 total: (float)$args['total'],
                 recetaUrl: $args['recetaUrl'] ?? null,
                 medicoMatricula: $args['medicoMatricula'] ?? null
-            )->toArray(),
+            )->toArray()),
 
             'confirmarVenta' => fn($root, array $args) =>
-                $this->confirmarUC->execute($args['ventaId'])->toArray(),
+                self::aGraphQL($this->confirmarUC->execute($args['ventaId'])->toArray()),
 
             'compensarVenta' => function ($root, array $args) {
                 $this->compensarUC->execute($args['ventaId'], $args['motivo']);
                 return true;
             },
         ];
+    }
+
+    /** Añade a cada ítem la referencia federada {id} que el gateway completa con Inventario. */
+    private static function aGraphQL(array $venta): array
+    {
+        $venta['items'] = array_map(self::conReferenciaProducto(...), $venta['items'] ?? []);
+        return $venta;
+    }
+
+    private static function conReferenciaProducto(array $item): array
+    {
+        $item['producto'] = ['id' => $item['productoId']];
+        return $item;
     }
 }

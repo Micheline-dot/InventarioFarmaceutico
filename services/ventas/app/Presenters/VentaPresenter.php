@@ -36,7 +36,8 @@ class VentaPresenter
             estado: $venta->getEstado()->value,
             total: $venta->getTotal(),
             items: $itemsDto,
-            recetaMedica: $recetaDto
+            recetaMedica: $recetaDto,
+            motivo: $venta->getMotivo()
         );
     }
 
